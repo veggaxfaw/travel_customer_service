@@ -1,0 +1,222 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>旅游知识库 · 文件导入解析</title>
+  <style>
+    :root { --bg:#f4f7fb; --card:#fff; --ink:#1f2d3d; --muted:#6b7c93; --line:#e3e9f2; --primary:#2f7df6; --primary-dark:#1d63d2; --ok:#1f9d6b; --warn:#e69b17; --err:#d64545; }
+    * { box-sizing:border-box; }
+    body { margin:0; font-family:"Segoe UI","Microsoft YaHei",system-ui,sans-serif; background:var(--bg); color:var(--ink); }
+    .nav { display:flex; align-items:center; justify-content:space-between; padding:0 28px; height:58px; background:#fff; border-bottom:1px solid var(--line); position:sticky; top:0; z-index:10; }
+    .brand { display:flex; align-items:center; gap:10px; font-weight:700; font-size:17px; }
+    .brand .dot { width:28px; height:28px; border-radius:8px; background:linear-gradient(135deg,#2f7df6,#57c2ff); }
+    .links { display:flex; gap:8px; align-items:center; }
+    .links a { text-decoration:none; color:var(--muted); padding:7px 14px; border-radius:8px; font-size:14px; }
+    .links a.active { background:#eaf2ff; color:var(--primary); font-weight:600; }
+    .links a:hover { background:#f0f5ff; color:var(--primary); }
+    .pill { font-size:12px; padding:3px 10px; border-radius:999px; background:#eef3fa; color:var(--muted); }
+    .pill.ok { background:#e7f7ef; color:var(--ok); } .pill.err { background:#fdecec; color:var(--err); }
+    .wrap { max-width:1040px; margin:26px auto 60px; padding:0 20px; display:grid; gap:20px; }
+    .card { background:var(--card); border:1px solid var(--line); border-radius:14px; padding:22px 24px; box-shadow:0 2px 10px rgba(31,45,61,.04); }
+    h2 { margin:0 0 14px; font-size:18px; } .sub { color:var(--muted); font-size:13px; margin:-6px 0 14px; }
+    .drop { border:2px dashed #b9d3fb; border-radius:12px; padding:34px 20px; text-align:center; cursor:pointer; transition:.2s; background:#f8fbff; }
+    .drop:hover, .drop.drag { background:#eef5ff; border-color:var(--primary); }
+    .drop .icon { font-size:38px; } .drop .t { font-size:16px; font-weight:600; margin:8px 0 4px; }
+    .drop .s { color:var(--muted); font-size:13px; } .drop input { display:none; }
+    .task-list { display:grid; gap:12px; margin-top:16px; }
+    .task { border:1px solid var(--line); border-radius:10px; padding:14px 16px; background:#fff; }
+    .task-head { display:flex; align-items:center; justify-content:space-between; gap:12px; flex-wrap:wrap; }
+    .fname { font-weight:600; word-break:break-all; } .fmeta { color:var(--muted); font-size:12px; margin-top:3px; }
+    .badge { padding:4px 10px; border-radius:999px; font-size:12px; font-weight:600; white-space:nowrap; }
+    .badge.pending, .badge.processing { background:#fff5e0; color:var(--warn); }
+    .badge.completed { background:#e7f7ef; color:var(--ok); } .badge.failed { background:#fdecec; color:var(--err); }
+    .steps { display:flex; flex-wrap:wrap; gap:6px; margin-top:10px; }
+    .step { font-size:12px; padding:3px 9px; border-radius:6px; background:#f1f5fa; color:var(--muted); }
+    .step.done { background:#e7f7ef; color:var(--ok); } .step.running { background:#e8f1ff; color:var(--primary); font-weight:600; }
+    .err { margin-top:8px; font-size:12px; color:var(--err); word-break:break-all; }
+    .test-row { display:flex; gap:10px; }
+    .test-row input { flex:1; padding:10px 12px; border:1px solid var(--line); border-radius:8px; font-size:14px; outline:none; }
+    .test-row input:focus { border-color:var(--primary); }
+    button { border:none; cursor:pointer; border-radius:8px; padding:10px 18px; font-size:14px; background:var(--primary); color:#fff; }
+    button:hover { background:var(--primary-dark); }
+    button.ghost { background:#eef3fa; color:var(--muted); padding:6px 10px; font-size:12px; }
+    .hits { margin-top:14px; display:grid; gap:10px; }
+    .hit { border:1px solid var(--line); border-radius:10px; padding:12px 14px; }
+    .hit .h { display:flex; justify-content:space-between; gap:10px; font-size:13px; font-weight:600; }
+    .hit .score { color:var(--primary); } .hit .txt { margin-top:6px; font-size:13px; color:#3d4f63; white-space:pre-wrap; line-height:1.6; }
+    .empty { color:var(--muted); font-size:13px; padding:12px 0; }
+  </style>
+</head>
+<body>
+  <div class="nav">
+    <div class="brand"><span class="dot"></span>旅游智能客服</div>
+    <div class="links">
+      <a href="/" class="active">文件导入解析</a>
+      <a href="/chat">客服会话</a>
+      <a href="/docs" target="_blank">API 文档</a>
+      <span class="pill" id="healthPill">服务检测中…</span>
+    </div>
+  </div>
+
+  <div class="wrap">
+    <div class="card">
+      <h2>上传旅游知识文档</h2>
+      <div class="sub">支持 PDF / Word(docx/doc) / PPTX / XLSX / Markdown / TXT / 图片；非 Markdown 文档通过 MinerU 在线统一转换为 Markdown，再自动完成图片理解、切分、实体识别与向量化入库。</div>
+      <div class="drop" id="drop">
+        <div class="icon">📄</div>
+        <div class="t">点击选择文件，或将文件拖拽到这里</div>
+        <div class="s">支持多文件上传 · 单个文件不超过 50MB</div>
+        <input type="file" id="fileInput" multiple accept=".pdf,.docx,.doc,.pptx,.xlsx,.md,.markdown,.txt,.png,.jpg,.jpeg,.webp" />
+      </div>
+      <div class="task-list" id="taskList"></div>
+      <div class="empty" id="emptyTip">暂无上传任务</div>
+    </div>
+
+    <div class="card">
+      <h2>检索测试</h2>
+      <div class="sub">只做向量检索不调用大模型，用于验证知识入库效果。</div>
+      <div class="test-row">
+        <input id="testInput" placeholder="输入测试问题，例如：西湖景区需要预约吗？" />
+        <button id="testBtn">检索</button>
+      </div>
+      <div class="hits" id="hits"></div>
+    </div>
+  </div>
+
+  <script>
+    const API = '';
+    const STEPS = ['上传文件','入口校验','文档转 Markdown','图片理解与上传','文档切分','旅游实体识别','向量化','写入 Milvus'];
+    const drop = document.getElementById('drop');
+    const fileInput = document.getElementById('fileInput');
+    const taskList = document.getElementById('taskList');
+    const emptyTip = document.getElementById('emptyTip');
+    const tasks = new Map();  // task_id -> {name,size}
+    const timers = new Map();
+
+    function esc(s){ return String(s ?? '').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;'); }
+    function fmtSize(n){ if(!n) return ''; if(n < 1024) return n + ' B'; if(n < 1048576) return (n/1024).toFixed(1) + ' KB'; return (n/1048576).toFixed(1) + ' MB'; }
+
+    async function checkHealth(){
+      const pill = document.getElementById('healthPill');
+      try {
+        const res = await fetch(API + '/health');
+        const d = await res.json();
+        const c = d.components || {};
+        const ok = c.milvus?.reachable && c.mongodb?.reachable;
+        pill.textContent = ok ? '服务已连接' : '部分依赖未连接';
+        pill.className = 'pill ' + (ok ? 'ok' : 'err');
+      } catch(e){ pill.textContent = '服务未连接'; pill.className = 'pill err'; }
+    }
+
+    function renderSteps(task){
+      const done = task.done_list || [], running = task.running_list || [];
+      const shown = STEPS.filter(s => done.includes(s) || running.includes(s) || s === '上传文件');
+      return shown.map(s => `<span class="step ${done.includes(s)?'done':running.includes(s)?'running':''}">${esc(s)}</span>`).join('');
+    }
+
+    function renderTask(taskId, info){
+      let el = document.getElementById('task-' + taskId);
+      if(!el){
+        el = document.createElement('div'); el.className = 'task'; el.id = 'task-' + taskId;
+        taskList.prepend(el);
+      }
+      const statusText = {pending:'排队中', processing:'处理中', completed:'已完成', failed:'失败'}[info.status] || info.status;
+      const result = info.result || {};
+      const meta = [];
+      if(info.result?.chunk_count !== undefined) meta.push(`切片 ${info.result.chunk_count} 个`);
+      if(info.result?.entity_count) meta.push(`实体 ${info.result.entity_count} 个`);
+      if(info.result?.category) meta.push('分类：' + info.result.category);
+      if(info.result?.city) meta.push('城市：' + info.result.city);
+      el.innerHTML = `
+        <div class="task-head">
+          <div><div class="fname">${esc(info.file_name || info.file_title || info.task_id)}</div>
+          <div class="fmeta">${meta.length ? esc(meta.join(' · ')) : '任务 ' + esc(taskId)}</div></div>
+          <span class="badge ${esc(info.status)}">${esc(statusText)}</span>
+        </div>
+        <div class="steps">${renderSteps(info)}</div>
+        ${info.error ? `<div class="err">错误：${esc(info.error)}</div>` : ''}
+      `;
+      emptyTip.style.display = 'none';
+    }
+
+    async function pollTask(taskId){
+      try {
+        const res = await fetch(`${API}/api/status/${taskId}`);
+        const info = await res.json();
+        renderTask(taskId, info);
+        if(info.status === 'completed' || info.status === 'failed'){
+          clearInterval(timers.get(taskId)); timers.delete(taskId);
+        }
+      } catch(e) { /* 保留上次显示 */ }
+    }
+
+    async function loadDocuments(){
+      try {
+        const res = await fetch(`${API}/api/documents`);
+        const data = await res.json();
+        (data.items || []).forEach(item => {
+          renderTask(item.task_id, {...item, result: item});
+          if(item.status === 'processing' || item.status === 'pending') startPolling(item.task_id);
+        });
+      } catch(e){}
+    }
+
+    function startPolling(taskId){
+      if(timers.has(taskId)) return;
+      pollTask(taskId);
+      timers.set(taskId, setInterval(() => pollTask(taskId), 1200));
+    }
+
+    async function uploadFiles(files){
+      if(!files || !files.length) return;
+      const form = new FormData();
+      for(const f of files) form.append('files', f, f.name);
+      for(const f of files){
+        const temp = {file_name: f.name, status: 'pending', done_list: ['上传文件'], running_list: []};
+        const tempId = 'tmp-' + Math.random().toString(36).slice(2);
+        renderTask(tempId, temp);
+      }
+      try {
+        const res = await fetch(`${API}/api/upload`, {method:'POST', body: form});
+        const data = await res.json();
+        if(!res.ok) throw new Error(data.detail || '上传失败');
+        document.getElementById('taskList').querySelectorAll('[id^="task-tmp-"]').forEach(el => el.remove());
+        (data.task_ids || []).forEach(id => startPolling(id));
+      } catch(e){
+        alert('上传失败：' + e.message);
+        document.getElementById('taskList').querySelectorAll('[id^="task-tmp-"]').forEach(el => el.remove());
+      }
+    }
+
+    drop.addEventListener('click', () => fileInput.click());
+    fileInput.addEventListener('change', () => { uploadFiles(fileInput.files); fileInput.value = ''; });
+    ['dragenter','dragover'].forEach(ev => drop.addEventListener(ev, e => { e.preventDefault(); drop.classList.add('drag'); }));
+    ['dragleave','drop'].forEach(ev => drop.addEventListener(ev, e => { e.preventDefault(); drop.classList.remove('drag'); }));
+    drop.addEventListener('drop', e => uploadFiles(e.dataTransfer.files));
+
+    document.getElementById('testBtn').addEventListener('click', async () => {
+      const q = document.getElementById('testInput').value.trim();
+      const hits = document.getElementById('hits');
+      if(!q) return;
+      hits.innerHTML = '<div class="empty">检索中…</div>';
+      try {
+        const res = await fetch(`${API}/api/kb/search`, {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({query:q, top_k:5})});
+        const data = await res.json();
+        if(!res.ok) throw new Error(data.detail || '检索失败');
+        const items = data.items || [];
+        hits.innerHTML = items.length ? items.map((it, i) => `
+          <div class="hit">
+            <div class="h"><span>[${i+1}] ${esc(it.file_title || '未命名')} ${it.heading_path ? ' · ' + esc(it.heading_path) : ''}</span><span class="score">${Number(it.score).toFixed(4)}</span></div>
+            <div class="fmeta">${it.entity_name ? '实体：' + esc(it.entity_name) : ''} ${it.category ? ' · 分类：' + esc(it.category) : ''}</div>
+            <div class="txt">${esc(it.content)}</div>
+          </div>`).join('') : '<div class="empty">没有命中任何知识切片</div>';
+      } catch(e){ hits.innerHTML = `<div class="empty">检索失败：${esc(e.message)}</div>`; }
+    });
+    document.getElementById('testInput').addEventListener('keydown', e => { if(e.key === 'Enter') document.getElementById('testBtn').click(); });
+
+    checkHealth();
+    loadDocuments();
+  </script>
+</body>
+</html>

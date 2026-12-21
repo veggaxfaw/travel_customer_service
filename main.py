@@ -1,0 +1,130 @@
+"""旅游领域智能客服系统 — FastAPI 单服务入口。
+
+启动方式：
+    uvicorn main:app --host 0.0.0.0 --port 8000
+
+挂载内容：
+    - GET /        文件导入解析页（web/page/upload.html）
+    - GET /chat    客服会话页（web/page/chat.html）
+    - /api/*       导入接口（upload/status/documents/kb/search）与对话接口（chat/stream/history/handoffs）
+    - GET /docs    Swagger 接口文档
+    - GET /health  组件配置与连通性检查（LLM/BGE/MinerU/Reranker/MCP/Milvus/MongoDB/MinIO）
+
+实现要点：
+    - create_app() 组装 FastAPI 应用、CORS、路由与页面；
+    - health() 用 _safe_ping 给每个外部依赖 5s 超时，依赖不可达时返回 reachable=false 而不让健康检查挂住；
+    - startup 事件确保 DATA_BASED_ROOT_DIR 目录存在。
+"""
+from __future__ import annotations
+
+import asyncio
+from pathlib import Path
+
+import uvicorn
+from fastapi import FastAPI
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import FileResponse
+
+from config.app_config import ROOT_DIR, load_app_config
+from config.embedding_config import load_embedding_config
+from config.lm_config import load_lm_config
+from config.mcp_config import load_mcp_config
+from config.mineru_config import load_mineru_config
+from config.milvus_config import load_milvus_config
+from config.minio_config import load_minio_config
+from config.reranker_config import load_reranker_config
+from utils.logger import get_logger, setup_logging
+from web.api import import_service, query_service
+
+logger = get_logger("main")
+PAGE_DIR = ROOT_DIR / "web" / "page"
+
+
+async def _safe_ping(coro, timeout: float = 5.0) -> bool:
+    try:
+        return bool(await asyncio.wait_for(coro, timeout=timeout))
+    except Exception:
+        return False
+
+
+def create_app() -> FastAPI:
+    setup_logging()
+    app = FastAPI(
+        title="旅游领域智能客服系统",
+        description="MinerU 在线文档导入 + BGE-M3/Milvus 混合检索 RAG + 陪聊 + 人工转接",
+        version="1.0.0",
+    )
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=["*"],
+        allow_credentials=True,
+        allow_methods=["*"],
+        allow_headers=["*"],
+    )
+    app.include_router(import_service.router)
+    app.include_router(query_service.router)
+
+    @app.get("/", include_in_schema=False)
+    async def upload_page():
+        return FileResponse(PAGE_DIR / "upload.html")
+
+    @app.get("/chat", include_in_schema=False)
+    async def chat_page():
+        return FileResponse(PAGE_DIR / "chat.html")
+
+    @app.get("/health", tags=["系统"])
+    async def health():
+        app_config = load_app_config()
+        lm = load_lm_config()
+        embedding = load_embedding_config()
+        milvus = load_milvus_config()
+        minio = load_minio_config()
+        mineru = load_mineru_config()
+        reranker = load_reranker_config()
+        mcp = load_mcp_config()
+
+        from utils.embedding_utils import get_embedding_client
+        from utils.milvus_utils import get_milvus_store
+        from utils.minio_utils import get_minio_storage
+        from utils.mongo_handoff_utils import get_handoff_store
+
+        milvus_ok, mongo_ok, minio_ok = await asyncio.gather(
+            _safe_ping(get_milvus_store().ping()),
+            _safe_ping(get_handoff_store().ping()),
+            _safe_ping(get_minio_storage().ping()),
+        )
+        return {
+            "status": "ok",
+            "components": {
+                "llm": {"configured": lm.configured, "model": lm.llm_model, "vl_model": lm.vl_model},
+                "embedding": {
+                    "model_path_ready": embedding.model_path_ready,
+                    "path": embedding.bge_m3_path,
+                    "dim": embedding.dim,
+                    "client_ready": await _safe_ping(get_embedding_client().ping()),
+                },
+                "mineru": {"configured": mineru.configured, "base_url": mineru.base_url},
+                "reranker": {"configured": reranker.configured, "model": reranker.model},
+                "web_search": {"configured": mcp.configured, "enabled": mcp.enabled},
+                "milvus": {"uri": milvus.uri, "reachable": milvus_ok, "chunks": milvus.chunks_collection, "entities": milvus.entity_collection},
+                "mongodb": {"reachable": mongo_ok},
+                "minio": {"endpoint": minio.endpoint, "reachable": minio_ok, "bucket": minio.bucket_name},
+                "data_root": str(app_config.data_root_path),
+            },
+        }
+
+    @app.on_event("startup")
+    async def _startup():
+        app_config = load_app_config()
+        app_config.data_root_path.mkdir(parents=True, exist_ok=True)
+        logger.info("服务启动：导入页 http://localhost:%s/  会话页 /chat  文档 /docs", app_config.port)
+
+    return app
+
+
+app = create_app()
+
+
+if __name__ == "__main__":
+    cfg = load_app_config()
+    uvicorn.run("main:app", host=cfg.host, port=cfg.port, reload=False)
