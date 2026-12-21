@@ -1,0 +1,551 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>旅游知识图谱 · Neo4j</title>
+  <style>
+    :root { --bg:#f4f7fb; --card:#fff; --ink:#1f2d3d; --muted:#6b7c93; --line:#e3e9f2; --primary:#2f7df6; --primary-dark:#1d63d2; --ok:#1f9d6b; --warn:#e69b17; --err:#d64545; }
+    * { box-sizing:border-box; }
+    body { margin:0; font-family:"Segoe UI","Microsoft YaHei",system-ui,sans-serif; background:var(--bg); color:var(--ink); }
+    .nav { display:flex; align-items:center; justify-content:space-between; padding:0 28px; height:58px; background:#fff; border-bottom:1px solid var(--line); position:sticky; top:0; z-index:20; }
+    .brand { display:flex; align-items:center; gap:10px; font-weight:700; font-size:17px; }
+    .brand .dot { width:28px; height:28px; border-radius:8px; background:linear-gradient(135deg,#2f7df6,#57c2ff); }
+    .links { display:flex; gap:8px; align-items:center; }
+    .links a { text-decoration:none; color:var(--muted); padding:7px 14px; border-radius:8px; font-size:14px; }
+    .links a.active { background:#eaf2ff; color:var(--primary); font-weight:600; }
+    .links a:hover { background:#f0f5ff; color:var(--primary); }
+    .pill { font-size:12px; padding:3px 10px; border-radius:999px; background:#eef3fa; color:var(--muted); }
+    .pill.ok { background:#e7f7ef; color:var(--ok); } .pill.err { background:#fdecec; color:var(--err); }
+    .wrap { max-width:1500px; margin:18px auto 24px; padding:0 18px; }
+    .stats { display:grid; grid-template-columns:repeat(4,1fr); gap:12px; margin-bottom:14px; }
+    .stat { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:12px 16px; }
+    .stat .num { font-size:22px; font-weight:700; color:var(--primary); }
+    .stat .lbl { color:var(--muted); font-size:12px; margin-top:2px; }
+    .layout { display:grid; grid-template-columns:240px 1fr 300px; gap:12px; height:calc(100vh - 210px); min-height:520px; }
+    .panel { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:14px; overflow:auto; }
+    .panel h3 { margin:0 0 10px; font-size:14px; }
+    .search-row { display:flex; gap:6px; margin-bottom:12px; }
+    .search-row input { flex:1; min-width:0; padding:8px 10px; border:1px solid var(--line); border-radius:8px; font-size:13px; outline:none; }
+    .search-row input:focus { border-color:var(--primary); }
+    .btn { border:1px solid var(--line); background:#fff; color:var(--ink); border-radius:8px; padding:7px 10px; cursor:pointer; font-size:12px; }
+    .btn:hover { border-color:var(--primary); color:var(--primary); }
+    .btn.primary { background:var(--primary); color:#fff; border-color:var(--primary); }
+    .search-results { display:grid; gap:4px; margin-bottom:12px; max-height:150px; overflow:auto; }
+    .search-item { padding:5px 8px; border-radius:6px; font-size:12px; cursor:pointer; border:1px solid transparent; }
+    .search-item:hover { background:#f0f5ff; border-color:#dbe8ff; }
+    .type-list { display:grid; gap:5px; margin-top:8px; }
+    .type-item { display:flex; align-items:center; gap:7px; font-size:12px; cursor:pointer; padding:4px 6px; border-radius:6px; }
+    .type-item:hover { background:#f5f8fd; }
+    .type-dot { width:10px; height:10px; border-radius:50%; flex:0 0 auto; }
+    .type-count { margin-left:auto; color:var(--muted); font-size:11px; }
+    .canvas-box { position:relative; background:var(--card); border:1px solid var(--line); border-radius:12px; overflow:hidden; }
+    #graphSvg { width:100%; height:100%; display:block; cursor:grab; background:radial-gradient(circle at 50% 45%, #ffffff 0%, #f7faff 70%, #eef4fc 100%); }
+    #graphSvg:active { cursor:grabbing; }
+    .node circle { stroke:#fff; stroke-width:1.5; cursor:pointer; }
+    .node text { font-size:11px; fill:#334155; pointer-events:none; text-anchor:middle; paint-order:stroke; stroke:#fff; stroke-width:3px; stroke-linejoin:round; }
+    .node.selected circle { stroke:#1d4ed8; stroke-width:3; }
+    .node.dimmed { opacity:.18; }
+    .edge { stroke:#cbd5e1; stroke-width:1.3; fill:none; }
+    .edge.highlight { stroke:#2f7df6; stroke-width:2.4; }
+    .edge.dimmed { opacity:.12; }
+    .edge-label { font-size:9px; fill:#64748b; text-anchor:middle; pointer-events:none; opacity:0; paint-order:stroke; stroke:#fff; stroke-width:3px; stroke-linejoin:round; }
+    .edge-label.show { opacity:.95; }
+    .canvas-tools { position:absolute; right:12px; top:12px; display:flex; gap:6px; }
+    .canvas-hint { position:absolute; left:12px; bottom:10px; font-size:11px; color:#94a3b8; pointer-events:none; }
+    .empty { position:absolute; inset:0; display:none; align-items:center; justify-content:center; flex-direction:column; gap:8px; color:var(--muted); font-size:14px; text-align:center; padding:20px; }
+    .empty.show { display:flex; }
+    .detail-title { display:flex; align-items:center; gap:8px; font-size:16px; font-weight:700; margin:2px 0 6px; word-break:break-all; }
+    .badge { display:inline-block; font-size:11px; padding:2px 8px; border-radius:999px; color:#fff; }
+    .detail-desc { color:#475569; font-size:13px; line-height:1.65; margin:8px 0 12px; white-space:pre-wrap; }
+    .kv { display:grid; grid-template-columns:76px 1fr; gap:5px 8px; font-size:12px; margin:8px 0; }
+    .kv .k { color:var(--muted); }
+    .section-title { font-size:12px; font-weight:700; color:#475569; margin:14px 0 6px; border-top:1px solid var(--line); padding-top:10px; }
+    .neighbor { font-size:12px; padding:7px 8px; border:1px solid var(--line); border-radius:8px; margin-bottom:6px; cursor:pointer; }
+    .neighbor:hover { border-color:var(--primary); background:#f8fbff; }
+    .neighbor .rel { color:var(--primary); font-size:11px; }
+    .neighbor .desc { color:var(--muted); font-size:11px; margin-top:2px; }
+    .muted { color:var(--muted); font-size:12px; line-height:1.7; }
+    @media (max-width:1100px) { .layout { grid-template-columns:1fr; height:auto; } .canvas-box { height:520px; } .stats { grid-template-columns:repeat(2,1fr); } }
+  </style>
+</head>
+<body>
+  <div class="nav">
+    <div class="brand"><span class="dot"></span> 旅游领域智能客服系统</div>
+    <div class="links">
+      <a href="/">文件导入解析</a>
+      <a href="/chat">客服会话</a>
+      <a href="/graph" class="active">知识图谱</a>
+      <a href="/docs" target="_blank">API 文档</a>
+      <span class="pill" id="kgPill">图谱加载中…</span>
+    </div>
+  </div>
+
+  <div class="wrap">
+    <div class="stats">
+      <div class="stat"><div class="num" id="statNodes">-</div><div class="lbl">实体节点数</div></div>
+      <div class="stat"><div class="num" id="statEdges">-</div><div class="lbl">关系边数</div></div>
+      <div class="stat"><div class="num" id="statTypes">-</div><div class="lbl">实体类型数</div></div>
+      <div class="stat"><div class="num" id="statRelTypes">-</div><div class="lbl">关系类型数</div></div>
+    </div>
+
+    <div class="layout">
+      <aside class="panel">
+        <h3>搜索与筛选</h3>
+        <div class="search-row">
+          <input id="searchInput" placeholder="搜索实体，如 西湖 / 火锅" autocomplete="off" />
+          <button class="btn" id="searchBtn">搜索</button>
+        </div>
+        <div class="search-results" id="searchResults"></div>
+        <div class="section-title" style="margin-top:4px;border-top:none;padding-top:0;">实体类型</div>
+        <div class="type-list" id="typeList"></div>
+        <div class="section-title">操作</div>
+        <div style="display:flex;gap:6px;flex-wrap:wrap;">
+          <button class="btn" id="showAllBtn">全部显示</button>
+          <button class="btn" id="resetViewBtn">重置视图</button>
+          <button class="btn" id="reloadBtn">重新加载</button>
+        </div>
+      </aside>
+
+      <section class="canvas-box">
+        <svg id="graphSvg" viewBox="0 0 1200 800" preserveAspectRatio="xMidYMid meet"></svg>
+        <div class="canvas-tools">
+          <button class="btn" id="zoomInBtn">＋</button>
+          <button class="btn" id="zoomOutBtn">－</button>
+        </div>
+        <div class="canvas-hint">滚轮缩放 · 拖动画布平移 · 点击节点查看详情</div>
+        <div class="empty" id="emptyState">
+          <div style="font-size:16px;font-weight:600;">暂无知识图谱数据</div>
+          <div>请先运行 <code>python scripts/build_kg.py</code> 生成图谱并写入 Neo4j</div>
+        </div>
+      </section>
+
+      <aside class="panel" id="detailPanel">
+        <h3>实体详情</h3>
+        <div class="muted">点击左侧画布中的节点查看实体描述、属性和关联实体。<br><br>节点颜色代表实体类型，箭头代表关系方向。</div>
+      </aside>
+    </div>
+  </div>
+
+  <script>
+    const TYPE_META = {
+      city:       { label: "城市", color: "#2563eb" },
+      region:     { label: "地区/区县", color: "#0891b2" },
+      attraction: { label: "景区/景点", color: "#f59e0b" },
+      food:       { label: "美食", color: "#ef4444" },
+      transport:  { label: "交通", color: "#10b981" },
+      festival:   { label: "节庆", color: "#8b5cf6" },
+      policy:     { label: "政策/规则", color: "#64748b" },
+      route:      { label: "线路", color: "#14b8a6" },
+      hotel:      { label: "住宿", color: "#ec4899" },
+      season:     { label: "季节/气候", color: "#0ea5e9" },
+      other:      { label: "其他", color: "#94a3b8" },
+    };
+    const REL_LABEL = {
+      LOCATED_IN: "位于", PART_OF: "属于", INCLUDES: "包含", SERVES_FOOD: "美食",
+      HAS_FESTIVAL: "节庆", REACHABLE_BY: "可通过…到达", HAS_POLICY: "适用规则",
+      RECOMMENDS: "推荐", SUITABLE_FOR: "适合", NEAR: "邻近", RELATED_TO: "关联",
+    };
+    const state = {
+      nodes: [], edges: [], byId: new Map(), adj: new Map(),
+      visibleTypes: new Set(), selectedId: null, positions: new Map(),
+      degrees: new Map(),
+    };
+    const svg = document.getElementById("graphSvg");
+    const NS = "http://www.w3.org/2000/svg";
+    let viewBox = { x: 0, y: 0, w: 1200, h: 800 };
+
+    function applyViewBox() {
+      svg.setAttribute("viewBox", `${viewBox.x} ${viewBox.y} ${viewBox.w} ${viewBox.h}`);
+    }
+    function el(tag, attrs = {}) {
+      const node = document.createElementNS(NS, tag);
+      Object.entries(attrs).forEach(([k, v]) => node.setAttribute(k, v));
+      return node;
+    }
+    function typeOf(t) { return TYPE_META[t] ? t : "other"; }
+    function colorOf(t) { return TYPE_META[typeOf(t)].color; }
+
+    async function loadGraph() {
+      const pill = document.getElementById("kgPill");
+      try {
+        const adminKeyName = "travel_admin_api_key";
+        let res = await fetch("/api/kg/graph?limit=1500", {
+          headers: sessionStorage.getItem(adminKeyName) ? {"X-API-Key": sessionStorage.getItem(adminKeyName)} : {},
+        });
+        if (res.status === 401 || res.status === 403) {
+          const key = prompt("该页面需要管理员权限，请输入管理员密钥（ADMIN_API_KEY）：");
+          if (key && key.trim()) {
+            sessionStorage.setItem(adminKeyName, key.trim());
+            res = await fetch("/api/kg/graph?limit=1500", {headers: {"X-API-Key": key.trim()}});
+          }
+        }
+        if (!res.ok) throw new Error(`HTTP ${res.status}: ${(await res.text()).slice(0, 120)}`);
+        const data = await res.json();
+        state.nodes = data.nodes || [];
+        state.edges = data.edges || [];
+        state.byId = new Map(state.nodes.map(n => [n.id, n]));
+        state.degrees = new Map();
+        state.adj = new Map();
+        state.nodes.forEach(n => { state.degrees.set(n.id, 0); state.adj.set(n.id, []); });
+        state.edges.forEach(e => {
+          state.degrees.set(e.source, (state.degrees.get(e.source) || 0) + 1);
+          state.degrees.set(e.target, (state.degrees.get(e.target) || 0) + 1);
+          if (state.adj.has(e.source)) state.adj.get(e.source).push({ dir: "out", edge: e, other: e.target });
+          if (state.adj.has(e.target)) state.adj.get(e.target).push({ dir: "in", edge: e, other: e.source });
+        });
+        document.getElementById("statNodes").textContent = data.node_count ?? state.nodes.length;
+        document.getElementById("statEdges").textContent = data.edge_count ?? state.edges.length;
+        document.getElementById("statTypes").textContent = Object.keys(data.node_types || {}).length;
+        document.getElementById("statRelTypes").textContent = Object.keys(data.edge_types || {}).length;
+        pill.textContent = `Neo4j 已连接 · ${state.nodes.length} 实体`;
+        pill.className = "pill ok";
+        const presentTypes = [...new Set(state.nodes.map(n => typeOf(n.type)))];
+        const counts = {};
+        state.nodes.forEach(n => { const t = typeOf(n.type); counts[t] = (counts[t] || 0) + 1; });
+        state.visibleTypes = new Set(presentTypes);
+        renderTypeList(presentTypes, counts);
+        computeLayout();
+        renderGraph();
+        if (!state.nodes.length) document.getElementById("emptyState").classList.add("show");
+      } catch (err) {
+        pill.textContent = "Neo4j 连接失败";
+        pill.className = "pill err";
+        document.getElementById("emptyState").classList.add("show");
+        document.getElementById("emptyState").innerHTML =
+          `<div style="font-size:16px;font-weight:600;">知识图谱加载失败</div><div>${String(err.message || err)}</div>`;
+      }
+    }
+
+    function renderTypeList(types, counts) {
+      const box = document.getElementById("typeList");
+      box.innerHTML = "";
+      types.forEach(t => {
+        const meta = TYPE_META[t];
+        const row = document.createElement("label");
+        row.className = "type-item";
+        row.innerHTML = `<input type="checkbox" checked data-type="${t}"><span class="type-dot" style="background:${meta.color}"></span><span>${meta.label}</span><span class="type-count">${counts[t] || 0}</span>`;
+        row.querySelector("input").addEventListener("change", (e) => {
+          if (e.target.checked) state.visibleTypes.add(t); else state.visibleTypes.delete(t);
+          applyFilters();
+        });
+        box.appendChild(row);
+      });
+    }
+
+    function computeLayout() {
+      const nodes = state.nodes;
+      const n = nodes.length;
+      state.positions = new Map();
+      if (!n) return;
+      // 按类型分组放在圆周不同区域，作为力导向布局的初始位置
+      const groups = {};
+      nodes.forEach(node => { const t = typeOf(node.type); (groups[t] = groups[t] || []).push(node); });
+      const groupKeys = Object.keys(groups);
+      const W = 1200, H = 800, cx = W / 2, cy = H / 2;
+      groupKeys.forEach((t, gi) => {
+        const angle = (gi / Math.max(1, groupKeys.length)) * Math.PI * 2;
+        const gcx = cx + Math.cos(angle) * Math.min(W, H) * 0.28;
+        const gcy = cy + Math.sin(angle) * Math.min(W, H) * 0.28;
+        const list = groups[t];
+        list.forEach((node, i) => {
+          const a = (i / Math.max(1, list.length)) * Math.PI * 2;
+          const r = 30 + Math.sqrt(list.length) * 9;
+          state.positions.set(node.id, { x: gcx + Math.cos(a) * r, y: gcy + Math.sin(a) * r, vx: 0, vy: 0 });
+        });
+      });
+      const adjIds = state.edges.filter(e => state.byId.has(e.source) && state.byId.has(e.target));
+      const iterations = n > 260 ? 120 : 260;
+      const repulse = 3600;
+      const springLen = 115;
+      const springK = 0.018;
+      for (let it = 0; it < iterations; it++) {
+        const alpha = 1 - it / iterations;
+        // 斥力
+        for (let i = 0; i < n; i++) {
+          const p1 = state.positions.get(nodes[i].id);
+          for (let j = i + 1; j < n; j++) {
+            const p2 = state.positions.get(nodes[j].id);
+            let dx = p1.x - p2.x, dy = p1.y - p2.y;
+            let d2 = dx * dx + dy * dy;
+            if (d2 < 1) { dx = Math.random() - 0.5; dy = Math.random() - 0.5; d2 = 1; }
+            if (d2 > 260 * 260) continue;
+            const d = Math.sqrt(d2);
+            const f = repulse / d2;
+            const fx = (dx / d) * f, fy = (dy / d) * f;
+            p1.vx += fx * alpha; p1.vy += fy * alpha;
+            p2.vx -= fx * alpha; p2.vy -= fy * alpha;
+          }
+        }
+        // 弹簧
+        adjIds.forEach(e => {
+          const p1 = state.positions.get(e.source), p2 = state.positions.get(e.target);
+          if (!p1 || !p2) return;
+          const dx = p2.x - p1.x, dy = p2.y - p1.y;
+          const d = Math.sqrt(dx * dx + dy * dy) || 0.01;
+          const f = (d - springLen) * springK * alpha;
+          const fx = (dx / d) * f, fy = (dy / d) * f;
+          p1.vx += fx; p1.vy += fy; p2.vx -= fx; p2.vy -= fy;
+        });
+        // 中心引力与阻尼
+        nodes.forEach(node => {
+          const p = state.positions.get(node.id);
+          p.vx += (cx - p.x) * 0.0018 * alpha;
+          p.vy += (cy - p.y) * 0.0018 * alpha;
+          p.vx *= 0.82; p.vy *= 0.82;
+          p.x += Math.max(-18, Math.min(18, p.vx));
+          p.y += Math.max(-18, Math.min(18, p.vy));
+        });
+      }
+      // 适配视口
+      let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+      state.positions.forEach(p => {
+        minX = Math.min(minX, p.x); maxX = Math.max(maxX, p.x);
+        minY = Math.min(minY, p.y); maxY = Math.max(maxY, p.y);
+      });
+      const pad = 90;
+      viewBox = { x: minX - pad, y: minY - pad, w: Math.max(600, maxX - minX + pad * 2), h: Math.max(420, maxY - minY + pad * 2) };
+      applyViewBox();
+    }
+
+    function renderGraph() {
+      svg.innerHTML = "";
+      const defs = el("defs");
+      const marker = el("marker", { id: "arrow", viewBox: "0 0 10 10", refX: "18", refY: "5", markerWidth: "6", markerHeight: "6", orient: "auto-start-reverse" });
+      marker.appendChild(el("path", { d: "M 0 0 L 10 5 L 0 10 z", fill: "#94a3b8" }));
+      defs.appendChild(marker);
+      svg.appendChild(defs);
+
+      const edgeLayer = el("g", { id: "edgeLayer" });
+      const labelLayer = el("g", { id: "labelLayer" });
+      const nodeLayer = el("g", { id: "nodeLayer" });
+      svg.appendChild(edgeLayer); svg.appendChild(labelLayer); svg.appendChild(nodeLayer);
+
+      state.edges.forEach((e, idx) => {
+        const p1 = state.positions.get(e.source), p2 = state.positions.get(e.target);
+        if (!p1 || !p2) return;
+        const line = el("line", {
+          x1: p1.x, y1: p1.y, x2: p2.x, y2: p2.y,
+          class: "edge", "data-source": e.source, "data-target": e.target, "data-idx": idx,
+          "marker-end": "url(#arrow)",
+        });
+        const title = el("title");
+        title.textContent = `${state.byId.get(e.source)?.name || ""} —${REL_LABEL[e.type] || e.type}→ ${state.byId.get(e.target)?.name || ""}${e.description ? "：" + e.description : ""}`;
+        line.appendChild(title);
+        edgeLayer.appendChild(line);
+        const mx = (p1.x + p2.x) / 2, my = (p1.y + p2.y) / 2;
+        const text = el("text", { x: mx, y: my - 4, class: "edge-label", "data-source": e.source, "data-target": e.target, "data-idx": idx });
+        text.textContent = REL_LABEL[e.type] || e.type;
+        labelLayer.appendChild(text);
+      });
+
+      state.nodes.forEach(node => {
+        const p = state.positions.get(node.id);
+        if (!p) return;
+        const degree = state.degrees.get(node.id) || 0;
+        const r = 9 + Math.min(9, Math.sqrt(degree) * 2.4);
+        const g = el("g", { class: "node", "data-id": node.id, transform: `translate(${p.x},${p.y})` });
+        const circle = el("circle", { r, fill: colorOf(node.type), stroke: "#fff" });
+        g.appendChild(circle);
+        const title = el("title");
+        title.textContent = `${node.name}（${TYPE_META[typeOf(node.type)].label}）${node.description ? "\n" + node.description : ""}`;
+        g.appendChild(title);
+        const label = el("text", { y: r + 13 });
+        label.textContent = node.name.length > 12 ? node.name.slice(0, 12) + "…" : node.name;
+        g.appendChild(label);
+        g.addEventListener("click", (ev) => { ev.stopPropagation(); selectNode(node.id); });
+        nodeLayer.appendChild(g);
+      });
+      applyFilters();
+    }
+
+    function applyFilters() {
+      const visible = state.visibleTypes;
+      document.querySelectorAll("#nodeLayer .node").forEach(g => {
+        const id = g.getAttribute("data-id");
+        const node = state.byId.get(id);
+        g.style.display = (node && visible.has(typeOf(node.type))) ? "" : "none";
+      });
+      document.querySelectorAll("#edgeLayer .edge").forEach(line => {
+        const s = state.byId.get(line.getAttribute("data-source"));
+        const t = state.byId.get(line.getAttribute("data-target"));
+        const ok = s && t && visible.has(typeOf(s.type)) && visible.has(typeOf(t.type));
+        line.style.display = ok ? "" : "none";
+      });
+      if (state.selectedId) highlightSelection(state.selectedId);
+    }
+
+    function selectNode(id) {
+      const node = state.byId.get(id);
+      if (!node) return;
+      state.selectedId = id;
+      highlightSelection(id);
+      renderDetail(node);
+    }
+
+    function clearSelection() {
+      state.selectedId = null;
+      document.querySelectorAll(".node.selected").forEach(n => n.classList.remove("selected"));
+      document.querySelectorAll(".node.dimmed").forEach(n => n.classList.remove("dimmed"));
+      document.querySelectorAll(".edge.highlight").forEach(n => n.classList.remove("highlight"));
+      document.querySelectorAll(".edge.dimmed").forEach(n => n.classList.remove("dimmed"));
+      document.querySelectorAll(".edge-label.show").forEach(n => n.classList.remove("show"));
+    }
+
+    function highlightSelection(id) {
+      const neighborIds = new Set([id]);
+      const incident = new Set();
+      (state.adj.get(id) || []).forEach(a => {
+        neighborIds.add(a.other);
+        incident.add(a.edge);
+      });
+      document.querySelectorAll("#nodeLayer .node").forEach(g => {
+        const nid = g.getAttribute("data-id");
+        g.classList.toggle("selected", nid === id);
+        g.classList.toggle("dimmed", !neighborIds.has(nid));
+      });
+      document.querySelectorAll("#edgeLayer .edge").forEach(line => {
+        const s = line.getAttribute("data-source"), t = line.getAttribute("data-target");
+        const connected = s === id || t === id;
+        line.classList.toggle("highlight", connected);
+        line.classList.toggle("dimmed", !connected);
+      });
+      document.querySelectorAll(".edge-label").forEach(lbl => {
+        const s = lbl.getAttribute("data-source"), t = lbl.getAttribute("data-target");
+        lbl.classList.toggle("show", s === id || t === id);
+      });
+    }
+
+    function renderDetail(node) {
+      const panel = document.getElementById("detailPanel");
+      const meta = TYPE_META[typeOf(node.type)];
+      const adj = (state.adj.get(node.id) || []).slice().sort((a, b) => a.edge.type.localeCompare(b.edge.type));
+      const attrRows = Object.entries(node.attributes || {}).map(([k, v]) =>
+        `<div class="k">${escapeHtml(k)}</div><div>${escapeHtml(String(v))}</div>`
+      ).join("");
+      const neighborHtml = adj.map(a => {
+        const other = state.byId.get(a.other);
+        if (!other) return "";
+        const dirArrow = a.dir === "out" ? "→" : "←";
+        return `<div class="neighbor" data-id="${escapeAttr(other.id)}">
+          <div><span class="rel">${dirArrow} ${REL_LABEL[a.edge.type] || a.edge.type}</span> · ${escapeHtml(other.name)}</div>
+          ${a.edge.description ? `<div class="desc">${escapeHtml(a.edge.description)}</div>` : ""}
+        </div>`;
+      }).join("") || `<div class="muted">暂无关联实体</div>`;
+      panel.innerHTML = `
+        <h3>实体详情</h3>
+        <div class="detail-title">
+          <span class="badge" style="background:${meta.color}">${meta.label}</span>
+          <span>${escapeHtml(node.name)}</span>
+        </div>
+        ${node.description ? `<div class="detail-desc">${escapeHtml(node.description)}</div>` : `<div class="muted">暂无描述</div>`}
+        ${node.aliases && node.aliases.length ? `<div class="kv"><div class="k">别名</div><div>${escapeHtml(node.aliases.join("、"))}</div></div>` : ""}
+        ${attrRows ? `<div class="section-title">属性信息</div><div class="kv">${attrRows}</div>` : ""}
+        ${node.sources && node.sources.length ? `<div class="section-title">资料来源</div><div class="muted">${escapeHtml(node.sources.join("；"))}</div>` : ""}
+        <div class="section-title">关联实体（${adj.length}）</div>
+        ${neighborHtml}
+      `;
+      panel.querySelectorAll(".neighbor").forEach(item => {
+        item.addEventListener("click", () => {
+          const nextId = item.getAttribute("data-id");
+          if (state.byId.has(nextId)) {
+            const p = state.positions.get(nextId);
+            if (p) viewBox = { x: p.x - viewBox.w / 2, y: p.y - viewBox.h / 2, w: viewBox.w, h: viewBox.h };
+            applyViewBox();
+            selectNode(nextId);
+          }
+        });
+      });
+    }
+
+    function escapeHtml(s) {
+      return String(s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+    }
+    function escapeAttr(s) { return escapeHtml(s).replace(/"/g, "&quot;"); }
+
+    function doSearch() {
+      const q = document.getElementById("searchInput").value.trim().toLowerCase();
+      const box = document.getElementById("searchResults");
+      box.innerHTML = "";
+      if (!q) return;
+      const matches = state.nodes.filter(n =>
+        (n.name || "").toLowerCase().includes(q) ||
+        (n.description || "").toLowerCase().includes(q) ||
+        (n.aliases || []).some(a => String(a).toLowerCase().includes(q))
+      ).slice(0, 30);
+      if (!matches.length) {
+        box.innerHTML = `<div class="muted">没有匹配的实体</div>`;
+        return;
+      }
+      matches.forEach(n => {
+        const item = document.createElement("div");
+        item.className = "search-item";
+        item.innerHTML = `<span class="type-dot" style="display:inline-block;margin-right:5px;background:${colorOf(n.type)}"></span>${escapeHtml(n.name)} <span style="color:#94a3b8">· ${TYPE_META[typeOf(n.type)].label}</span>`;
+        item.addEventListener("click", () => {
+          const p = state.positions.get(n.id);
+          if (p) {
+            const scale = 0.75;
+            viewBox = { x: p.x - viewBox.w * scale / 2, y: p.y - viewBox.h * scale / 2, w: viewBox.w * scale, h: viewBox.h * scale };
+            applyViewBox();
+          }
+          selectNode(n.id);
+        });
+        box.appendChild(item);
+      });
+    }
+
+    // 画布缩放与平移
+    svg.addEventListener("wheel", (e) => {
+      e.preventDefault();
+      const factor = e.deltaY > 0 ? 1.12 : 0.89;
+      const rect = svg.getBoundingClientRect();
+      const mx = viewBox.x + ((e.clientX - rect.left) / rect.width) * viewBox.w;
+      const my = viewBox.y + ((e.clientY - rect.top) / rect.height) * viewBox.h;
+      viewBox.w *= factor; viewBox.h *= factor;
+      viewBox.x = mx - ((e.clientX - rect.left) / rect.width) * viewBox.w;
+      viewBox.y = my - ((e.clientY - rect.top) / rect.height) * viewBox.h;
+      applyViewBox();
+    }, { passive: false });
+
+    let dragging = null;
+    svg.addEventListener("pointerdown", (e) => {
+      if (e.target.closest(".node")) return;
+      dragging = { x: e.clientX, y: e.clientY, vb: { ...viewBox } };
+      svg.setPointerCapture(e.pointerId);
+    });
+    svg.addEventListener("pointermove", (e) => {
+      if (!dragging) return;
+      const rect = svg.getBoundingClientRect();
+      const dx = (e.clientX - dragging.x) / rect.width * dragging.vb.w;
+      const dy = (e.clientY - dragging.y) / rect.height * dragging.vb.h;
+      viewBox.x = dragging.vb.x - dx;
+      viewBox.y = dragging.vb.y - dy;
+      applyViewBox();
+    });
+    svg.addEventListener("pointerup", () => { dragging = null; });
+    svg.addEventListener("click", (e) => { if (!e.target.closest(".node")) clearSelection(); });
+
+    document.getElementById("searchBtn").addEventListener("click", doSearch);
+    document.getElementById("searchInput").addEventListener("keydown", (e) => { if (e.key === "Enter") doSearch(); });
+    document.getElementById("showAllBtn").addEventListener("click", () => {
+      state.visibleTypes = new Set(state.nodes.map(n => typeOf(n.type)));
+      document.querySelectorAll("#typeList input").forEach(i => { i.checked = true; });
+      applyFilters();
+    });
+    document.getElementById("reloadBtn").addEventListener("click", () => { state.selectedId = null; loadGraph(); });
+    document.getElementById("resetViewBtn").addEventListener("click", () => { computeLayout(); renderGraph(); });
+    document.getElementById("zoomInBtn").addEventListener("click", () => {
+      const f = 0.82; const cx = viewBox.x + viewBox.w / 2, cy = viewBox.y + viewBox.h / 2;
+      viewBox = { x: cx - viewBox.w * f / 2, y: cy - viewBox.h * f / 2, w: viewBox.w * f, h: viewBox.h * f };
+      applyViewBox();
+    });
+    document.getElementById("zoomOutBtn").addEventListener("click", () => {
+      const f = 1.22; const cx = viewBox.x + viewBox.w / 2, cy = viewBox.y + viewBox.h / 2;
+      viewBox = { x: cx - viewBox.w * f / 2, y: cy - viewBox.h * f / 2, w: viewBox.w * f, h: viewBox.h * f };
+      applyViewBox();
+    });
+
+    loadGraph();
+  </script>
+</body>
+</html>

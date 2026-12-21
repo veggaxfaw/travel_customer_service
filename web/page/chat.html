@@ -1,0 +1,389 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>旅游智能客服 · 在线咨询</title>
+  <style>
+    :root { --bg:#f4f7fb; --card:#fff; --ink:#1f2d3d; --muted:#6b7c93; --line:#e3e9f2; --primary:#2f7df6; --primary-dark:#1d63d2; --ok:#1f9d6b; --err:#d64545; --bot:#f3f7fd; }
+    * { box-sizing:border-box; }
+    body { margin:0; font-family:"Segoe UI","Microsoft YaHei",system-ui,sans-serif; background:var(--bg); color:var(--ink); }
+    .nav { display:flex; align-items:center; justify-content:space-between; padding:0 28px; height:58px; background:#fff; border-bottom:1px solid var(--line); position:sticky; top:0; z-index:10; }
+    .brand { display:flex; align-items:center; gap:10px; font-weight:700; font-size:17px; }
+    .brand .dot { width:28px; height:28px; border-radius:8px; background:linear-gradient(135deg,#2f7df6,#57c2ff); }
+    .links { display:flex; gap:8px; align-items:center; }
+    .links a { text-decoration:none; color:var(--muted); padding:7px 14px; border-radius:8px; font-size:14px; }
+    .links a.active { background:#eaf2ff; color:var(--primary); font-weight:600; }
+    .links a:hover { background:#f0f5ff; color:var(--primary); }
+    .pill { font-size:12px; padding:3px 10px; border-radius:999px; background:#eef3fa; color:var(--muted); }
+    .pill.ok { background:#e7f7ef; color:var(--ok); } .pill.err { background:#fdecec; color:var(--err); }
+    .btn { border:1px solid var(--line); background:#fff; color:var(--ink); padding:7px 13px; border-radius:8px; font-size:13px; cursor:pointer; }
+    .btn:hover { border-color:var(--primary); color:var(--primary); }
+    .btn.primary { background:var(--primary); color:#fff; border-color:var(--primary); }
+    .btn.primary:hover { background:var(--primary-dark); }
+    .btn.warn { background:#fff4e5; color:#b26b00; border-color:#ffe0b3; font-weight:600; }
+    .layout { max-width:980px; margin:20px auto; padding:0 16px; }
+    .chat-card { background:var(--card); border:1px solid var(--line); border-radius:14px; overflow:hidden; display:flex; flex-direction:column; height:calc(100vh - 130px); min-height:520px; box-shadow:0 2px 10px rgba(31,45,61,.04); }
+    .chat-head { display:flex; align-items:center; justify-content:space-between; padding:12px 18px; border-bottom:1px solid var(--line); }
+    .chat-head .title { font-weight:700; font-size:15px; }
+    .chat-head .state { font-size:12px; color:var(--muted); margin-left:8px; }
+    .chat-head .actions { display:flex; gap:8px; align-items:center; }
+    .chat { flex:1; overflow-y:auto; padding:20px 22px; display:flex; flex-direction:column; gap:16px; background:#fbfcfe; }
+    .msg { display:flex; gap:10px; max-width:92%; }
+    .msg.user { align-self:flex-end; flex-direction:row-reverse; }
+    .avatar { width:36px; height:36px; border-radius:10px; display:flex; align-items:center; justify-content:center; font-size:12px; font-weight:700; color:#fff; flex-shrink:0; }
+    .avatar.bot { background:linear-gradient(135deg,#2f7df6,#57c2ff); }
+    .avatar.user { background:#8aa3c4; }
+    .avatar.agent { background:#1f9d6b; }
+    .content { min-width:0; }
+    .bubble { padding:11px 15px; border-radius:12px; background:var(--bot); line-height:1.75; font-size:14px; white-space:pre-wrap; word-break:break-word; }
+    .msg.user .bubble { background:var(--primary); color:#fff; }
+    .msg.agent .bubble, .msg.system .bubble { background:#eefaf4; border:1px solid #cdeeda; }
+    .msg.refused .bubble { background:#fff6f6; border:1px solid #f6d4d4; }
+    .meta { font-size:12px; color:var(--muted); margin-top:4px; }
+    .bubble img { max-width:280px; max-height:200px; border-radius:8px; display:block; margin:8px 0; }
+    .cite { color:var(--primary); font-weight:700; font-size:12px; }
+    details.sources { margin-top:8px; background:#fff; border:1px solid var(--line); border-radius:10px; padding:8px 12px; font-size:12px; }
+    details.sources summary { cursor:pointer; color:var(--muted); font-weight:600; }
+    .cite-item { border-top:1px dashed var(--line); padding:8px 0; line-height:1.6; }
+    .cite-item:first-of-type { border-top:none; }
+    .cite-item .c-title { font-weight:600; color:#2d4059; }
+    .cite-item .c-score { color:var(--primary); margin-left:6px; }
+    .cite-item .c-snippet { color:#52657a; margin-top:4px; white-space:pre-wrap; }
+    .cite-item a { color:var(--primary); word-break:break-all; }
+    .ticket { margin-top:8px; border:1px solid #ffe0b3; background:#fffaf2; border-radius:10px; padding:10px 12px; font-size:13px; }
+    .ticket b { color:#b26b00; }
+    .typing { color:var(--muted); font-size:13px; padding:6px 0; }
+    .composer { display:flex; gap:10px; padding:14px 18px; border-top:1px solid var(--line); background:#fff; align-items:flex-end; }
+    textarea { flex:1; resize:none; height:46px; max-height:120px; padding:12px 14px; border:1px solid var(--line); border-radius:10px; font-family:inherit; font-size:14px; outline:none; }
+    textarea:focus { border-color:var(--primary); }
+    .send-btn { height:46px; padding:0 22px; }
+    .hint { text-align:center; color:var(--muted); font-size:12px; padding:0 0 10px; }
+    .spinner { display:inline-block; width:14px; height:14px; border:2px solid #cfe0fb; border-top-color:var(--primary); border-radius:50%; animation:spin .8s linear infinite; vertical-align:-2px; }
+    @keyframes spin { to { transform:rotate(360deg); } }
+  </style>
+</head>
+<body>
+  <div class="nav">
+    <div class="brand"><span class="dot"></span>旅游智能客服</div>
+    <div class="links">
+      <a href="/">文件导入解析</a>
+      <a href="/chat" class="active">客服会话</a>
+      <a href="/graph">知识图谱</a>
+      <a href="/docs" target="_blank">API 文档</a>
+      <span class="pill" id="apiPill">检测中…</span>
+    </div>
+  </div>
+
+  <div class="layout">
+    <div class="chat-card">
+      <div class="chat-head">
+        <div><span class="title">在线咨询</span><span class="state" id="sessionState"></span></div>
+        <div class="actions">
+          <button class="btn warn" id="btnHandoff">转人工</button>
+          <button class="btn" id="btnClear">清空对话</button>
+          <button class="btn" id="btnNew">新对话</button>
+        </div>
+      </div>
+      <div class="chat" id="chat">
+        <div class="msg bot">
+          <div class="avatar bot">客服</div>
+          <div class="content">
+            <div class="bubble">你好！我是旅游客服助手。可以问我景点、交通、线路、美食、酒店和退改签政策等问题；需要人工帮助时点击右上角「转人工」。</div>
+            <div class="meta">试试问：西湖景区需要提前预约吗？</div>
+          </div>
+        </div>
+      </div>
+      <div class="composer">
+        <textarea id="input" placeholder="请输入问题（Enter 发送，Shift+Enter 换行）"></textarea>
+        <button class="btn primary send-btn" id="sendBtn">发送</button>
+      </div>
+      <div class="hint">回答基于知识库检索生成，并附带引用来源；资料不足时会拒答并建议转人工。</div>
+    </div>
+  </div>
+
+  <script>
+    const API = '';
+    const chatEl = document.getElementById('chat');
+    const inputEl = document.getElementById('input');
+    const sendBtn = document.getElementById('sendBtn');
+    const apiPill = document.getElementById('apiPill');
+    const sessionState = document.getElementById('sessionState');
+
+    let sessionId = localStorage.getItem('travel_session_id') || '';
+    let sessionReady = null;  // 初始化时加载历史（确保 Cookie 身份已签发）
+    const seenAgentIds = new Set();
+    let agentPollTimer = null;
+
+    // 会话 id 由后端生成并绑定当前浏览器身份（匿名 HttpOnly Cookie）
+    async function createSession(){
+      const res = await fetch(`${API}/api/sessions`, {method:'POST', credentials:'same-origin'});
+      const data = await res.json();
+      if(!res.ok) throw new Error(data.detail || '创建会话失败');
+      sessionId = data.session_id;
+      localStorage.setItem('travel_session_id', sessionId);
+      sessionState.textContent = '会话 ' + sessionId.slice(-6);
+      return sessionId;
+    }
+
+    async function ensureSession(){
+      if(sessionId) return sessionId;
+      if(sessionReady) await sessionReady;
+      return sessionId || await createSession();
+    }
+
+    function esc(s){ return String(s ?? '').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;'); }
+    function scrollBottom(){ chatEl.scrollTop = chatEl.scrollHeight; }
+    function nowTime(){ return new Date().toLocaleTimeString('zh-CN', {hour:'2-digit', minute:'2-digit'}); }
+    function fmtTime(ts){ if(!ts) return ''; const d = new Date(Number(ts) * 1000); return isNaN(d) ? '' : d.toLocaleTimeString('zh-CN', {hour:'2-digit', minute:'2-digit'}); }
+    function safeUrl(url){ return /^https?:\/\//i.test(String(url || '')) ? url : ''; }
+
+    // 渲染回答文本：转义 HTML、高亮 [n] 引用、渲染 Markdown 图片、去掉【图片】区块后的裸 URL 文本
+    function renderAnswerInto(el, text, imageUrls){
+      const raw = String(text || '');
+      const imgSet = [];
+      const imgRe = /!\[([^\]]*)\]\((https?:\/\/[^)\s]+)\)/g;
+      let cleaned = raw.replace(/【\s*图片\s*】[\s\S]*$/g, '').replace(/\n{3,}/g, '\n\n').trim();
+      let html = esc(cleaned).replace(imgRe, (m, alt, url) => { imgSet.push(url); return ''; });
+      html = html.replace(/\[(\d+)\]/g, '<span class="cite">[$1]</span>').replace(/\n/g, '<br>');
+      el.innerHTML = html;
+      const all = [...new Set([...(imageUrls || []).map(safeUrl).filter(Boolean), ...imgSet.map(safeUrl).filter(Boolean)])];
+      all.forEach(url => {
+        const img = document.createElement('img'); img.src = url; img.alt = '参考图片'; img.loading = 'lazy';
+        img.onerror = () => img.remove();
+        el.appendChild(img);
+      });
+    }
+
+    function renderCitations(el, citations){
+      if(!citations || !citations.length) return;
+      const details = document.createElement('details');
+      details.className = 'sources';
+      details.innerHTML = `<summary>引用来源（${citations.length}）</summary>` + citations.map(c => {
+        const title = esc(c.title || c.file_title || '知识片段');
+        const section = c.heading_path ? ' · ' + esc(c.heading_path) : '';
+        const source = c.source === 'web' ? '网页' : '知识库';
+        const score = c.score !== undefined ? `<span class="c-score">${Number(c.score).toFixed(3)}</span>` : '';
+        const url = safeUrl(c.url);
+        const link = url ? `<div><a href="${esc(url)}" target="_blank" rel="noopener">${esc(url)}</a></div>` : '';
+        const snippet = esc(c.snippet || (c.content || '').slice(0, 200));
+        return `<div class="cite-item"><div class="c-title">[${c.number}] ${title}${section}${score} <span class="meta">（${source}）</span></div>${link}<div class="c-snippet">${snippet}</div></div>`;
+      }).join('');
+      el.appendChild(details);
+    }
+
+    function renderTicket(el, ticket){
+      if(!ticket || !ticket.ticket_id) return;
+      const div = document.createElement('div');
+      div.className = 'ticket';
+      div.innerHTML = `<b>已转接人工客服</b> · 工单号 ${esc(ticket.ticket_id)} · 状态：${esc(ticket.status || 'queued')} · 优先级：${esc(ticket.priority || 'normal')}`;
+      el.appendChild(div);
+    }
+
+    function addMessage(role, text, opts = {}){
+      // 注意：参数命名为 text，避免与下方创建的 content DOM 节点重名（否则 const 重复声明导致整段脚本无法执行）
+      const msg = document.createElement('div');
+      msg.className = 'msg ' + (role === 'agent' ? 'agent' : role === 'system' ? 'system' : role === 'user' ? 'user' : 'bot') + (opts.refused ? ' refused' : '');
+      const avatar = document.createElement('div');
+      avatar.className = 'avatar ' + (role === 'agent' ? 'agent' : role === 'user' ? 'user' : 'bot');
+      avatar.textContent = role === 'user' ? '我' : role === 'agent' ? '人工' : '客服';
+      const content = document.createElement('div'); content.className = 'content';
+      const bubble = document.createElement('div'); bubble.className = 'bubble';
+      if(role === 'user'){ bubble.textContent = text; }
+      else { renderAnswerInto(bubble, text, opts.imageUrls || []); }
+      const meta = document.createElement('div'); meta.className = 'meta'; meta.textContent = opts.time || nowTime();
+      content.appendChild(bubble);
+      if(role !== 'user'){ renderCitations(content, opts.citations || []); renderTicket(content, opts.ticket || null); }
+      content.appendChild(meta);
+      msg.appendChild(avatar); msg.appendChild(content);
+      chatEl.appendChild(msg); scrollBottom();
+      return {msg, bubble, content, meta};
+    }
+
+    async function checkHealth(){
+      try {
+        const res = await fetch(API + '/healthz');
+        const d = await res.json();
+        apiPill.textContent = d.status === 'ok' ? '服务已连接' : '服务异常';
+        apiPill.className = 'pill ' + (d.status === 'ok' ? 'ok' : 'err');
+      } catch(e){ apiPill.textContent = '服务未连接'; apiPill.className = 'pill err'; }
+    }
+
+    function keepWelcomeOnly(){
+      const nodes = Array.from(chatEl.querySelectorAll('.msg'));
+      for(let i = 1; i < nodes.length; i++) nodes[i].remove();
+    }
+
+    async function loadHistory(){
+      if(!sessionId) return;
+      try {
+        const res = await fetch(`${API}/api/history/${encodeURIComponent(sessionId)}`, {credentials:'same-origin'});
+        if(res.status === 404 || res.status === 403){
+          // 会话不存在或不属于当前身份：重新向后端申请会话
+          localStorage.removeItem('travel_session_id');
+          sessionId = '';
+          await createSession();
+          return;
+        }
+        if(!res.ok) return;
+        const data = await res.json();
+        const items = data.items || [];
+        if(!items.length) return;
+        keepWelcomeOnly();
+        for(const item of items){
+          if(item.role === 'user'){
+            addMessage('user', item.content, {time: fmtTime(item.ts)});
+          } else if(item.role === 'agent'){
+            if(item.id) seenAgentIds.add(item.id);
+            addMessage('agent', item.content, {time: fmtTime(item.ts)});
+          } else {
+            addMessage('bot', item.content, {time: fmtTime(item.ts), citations: item.citations || [], imageUrls: item.image_urls || [], refused: item.refused, ticket: item.ticket_id ? {ticket_id: item.ticket_id, status: 'queued'} : null});
+          }
+        }
+        scrollBottom();
+        const hasTicket = items.some(x => x.ticket_id);
+        if(hasTicket) startAgentPolling();
+      } catch(e){}
+    }
+
+    // 转人工后轮询坐席回复
+    function startAgentPolling(){
+      if(agentPollTimer) return;
+      agentPollTimer = setInterval(async () => {
+        try {
+          const res = await fetch(`${API}/api/history/${sessionId}`);
+          if(!res.ok) return;
+          const data = await res.json();
+          for(const item of data.items || []){
+            if(item.role === 'agent' && item.id && !seenAgentIds.has(item.id)){
+              seenAgentIds.add(item.id);
+              addMessage('agent', item.content, {time: fmtTime(item.ts) || nowTime()});
+            }
+          }
+        } catch(e){}
+      }, 3000);
+    }
+
+    async function onSend(){
+      const text = (inputEl.value || '').trim();
+      if(!text || sendBtn.disabled) return;
+      inputEl.value = '';
+      addMessage('user', text);
+      sendBtn.disabled = true;
+      const bot = addMessage('bot', '');
+      const typing = document.createElement('div');
+      typing.className = 'typing'; typing.innerHTML = '<span class="spinner"></span> 正在思考…';
+      bot.bubble.textContent = ''; bot.bubble.appendChild(typing);
+
+      // 防止 SSE 连接在后台任务启动前建立失败：先发请求拿到 session_id，再连 SSE
+      try {
+        await ensureSession();
+        const res = await fetch(`${API}/api/chat`, {
+          method: 'POST', headers: {'Content-Type': 'application/json'},
+          credentials: 'same-origin',
+          body: JSON.stringify({query: text, session_id: sessionId, stream: true})
+        });
+        const first = await res.json();
+        if(!res.ok) throw new Error(first.detail || '请求失败');
+        const sid = first.session_id || sessionId;
+        if(sid && sid !== sessionId){
+          sessionId = sid;
+          localStorage.setItem('travel_session_id', sessionId);
+          sessionState.textContent = '会话 ' + sessionId.slice(-6);
+        }
+        const es = new EventSource(`${API}/api/stream/${encodeURIComponent(sid)}`);
+        let raw = '';
+        let finished = false;
+
+        const finish = (data) => {
+          if(finished) return; finished = true;
+          typing.remove();
+          const finalText = (data && typeof data.answer === 'string' && data.answer.length) ? data.answer : raw;
+          renderAnswerInto(bot.bubble, finalText || '（没有返回内容）', (data && data.image_urls) || []);
+          if(data && data.refused) bot.msg.classList.add('refused');
+          renderCitations(bot.content, (data && data.citations) || []);
+          renderTicket(bot.content, data && data.handoff_ticket);
+          bot.meta.textContent = nowTime();
+          if(data && data.handoff_ticket && data.handoff_ticket.ticket_id) startAgentPolling();
+          es.close(); sendBtn.disabled = false; inputEl.focus(); scrollBottom();
+        };
+
+        es.addEventListener('delta', e => {
+          const d = JSON.parse(e.data || '{}');
+          const delta = d.delta || '';
+          if(!delta) return;
+          raw += delta;
+          bot.bubble.innerHTML = esc(raw).replace(/\[(\d+)\]/g, '<span class="cite">[$1]</span>').replace(/\n/g, '<br>');
+          scrollBottom();
+        });
+        es.addEventListener('citations', e => {
+          try { const d = JSON.parse(e.data || '{}'); bot.meta.dataset.citations = JSON.stringify(d.items || []); } catch(_){}
+        });
+        es.addEventListener('final', e => {
+          try { finish(JSON.parse(e.data || '{}')); } catch(_){ finish({answer: raw}); }
+        });
+        es.addEventListener('error', e => {
+          if(finished) return;
+          try {
+            const d = e && e.data ? JSON.parse(e.data) : {};
+            if(d.error) throw new Error(d.error);
+          } catch(_){}
+          // EventSource 网络错误：尝试直接轮询历史兜底
+          finish({answer: raw, citations: [], refused: false});
+        });
+      } catch(err){
+        typing.remove();
+        bot.bubble.textContent = '请求失败：' + (err.message || err);
+        bot.msg.classList.add('refused');
+        sendBtn.disabled = false;
+      }
+    }
+
+    async function requestHandoff(){
+      sendBtn.disabled = true;
+      const bot = addMessage('bot', '');
+      bot.bubble.textContent = '正在为您转接人工客服…';
+      try {
+        await ensureSession();
+        const res = await fetch(`${API}/api/sessions/${encodeURIComponent(sessionId)}/handoff`, {method:'POST', credentials:'same-origin'});
+        const data = await res.json();
+        if(!res.ok) throw new Error(data.detail || '转人工失败');
+        renderAnswerInto(bot.bubble, data.answer || '已为您转接人工客服', []);
+        renderTicket(bot.content, data.handoff_ticket);
+        bot.meta.textContent = nowTime();
+        if(data.handoff_ticket && data.handoff_ticket.ticket_id) startAgentPolling();
+      } catch(e){
+        bot.bubble.textContent = '转人工失败：' + (e.message || e);
+        bot.msg.classList.add('refused');
+      } finally { sendBtn.disabled = false; scrollBottom(); }
+    }
+
+    sendBtn.addEventListener('click', onSend);
+    inputEl.addEventListener('keydown', e => { if(e.key === 'Enter' && !e.shiftKey){ e.preventDefault(); onSend(); } });
+    document.getElementById('btnHandoff').addEventListener('click', requestHandoff);
+    document.getElementById('btnClear').addEventListener('click', async () => {
+      if(!confirm('确定清空当前会话的历史记录吗？')) return;
+      try { await fetch(`${API}/api/history/${encodeURIComponent(sessionId)}`, {method:'DELETE'}); } catch(e){}
+      keepWelcomeOnly(); seenAgentIds.clear();
+    });
+    document.getElementById('btnNew').addEventListener('click', async () => {
+      if(agentPollTimer){ clearInterval(agentPollTimer); agentPollTimer = null; }
+      localStorage.removeItem('travel_session_id');
+      sessionId = '';
+      try { await createSession(); } catch(e){ sessionState.textContent = '会话创建失败'; }
+      seenAgentIds.clear(); keepWelcomeOnly();
+    });
+
+    // 先访问 /api/auth/me 让后端签发匿名身份 Cookie，再加载当前会话历史
+    sessionReady = (async () => {
+      try { await fetch(`${API}/api/auth/me`, {credentials:'same-origin'}); } catch(e){}
+      if(!sessionId){
+        try { await createSession(); } catch(e){ sessionState.textContent = '会话创建失败'; }
+      }
+      await loadHistory();
+    })();
+    checkHealth();
+    setTimeout(() => inputEl.focus(), 200);
+  </script>
+</body>
+</html>
