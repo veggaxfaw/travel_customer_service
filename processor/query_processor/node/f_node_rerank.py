@@ -6,8 +6,9 @@
            整理为 {content, title, chunk_id, url=None, source="local", ...原字段}；
          - 网页结果：来自 d_node_web_search_mcp 的 web_results（title/url/snippet），
            整理为 {content=snippet, title, chunk_id=None, url, source="web"}；
-    2. 调用 DashScope qwen3-rerank（经注入的 reranker 适配器）对合并文档逐条打分，
-       按 rerank_score 降序排序；
+    2. 调用 DashScope qwen3-rerank（经注入的 reranker 适配器）对合并文档逐条打分；
+       再按来源加权：本地知识库切片（source=local，官方指南）权重 0.8，联网结果
+       （source=web）权重 0.2，最终分 = 模型相关性分 × 来源权重，按最终分降序排序；
     3. 断崖截断（_step_3_cliff_cutoff）：
          - 只在第 3~10 名之间检查相邻分差；
          - 绝对分差 ≥0.5 或相对分差 ≥25% 视为"断崖"，在该位置截断；
@@ -23,6 +24,10 @@ logger = get_logger("query.rerank")
 # 断崖判定阈值（与上个项目完全一致）
 CLIFF_ABS_GAP = 0.5    # 绝对分差阈值
 CLIFF_REL_GAP = 0.25   # 相对分差阈值（分差 / 当前分数）
+
+# 来源权重：本地知识库切片（官方指南）: 联网结果 = 8 : 2
+LOCAL_SOURCE_WEIGHT = 0.8
+WEB_SOURCE_WEIGHT = 0.2
 
 
 def _merge_multi_source_docs(state) -> list[dict]:
@@ -59,6 +64,30 @@ def _merge_multi_source_docs(state) -> list[dict]:
 async def rerank_candidates(query: str, candidates: list[dict], reranker) -> list[dict]:
     """调用重排适配器（DashScopeReranker → dashscope.TextReRank），结合内容判断相关度。"""
     return await reranker.rerank(query, candidates)
+
+
+def _source_weight(doc: dict) -> float:
+    """返回候选来源权重：联网结果 0.2，其余（本地知识库切片）0.8。"""
+    return WEB_SOURCE_WEIGHT if (doc.get("source") or "local") == "web" else LOCAL_SOURCE_WEIGHT
+
+
+def apply_source_weights(reranked_docs: list[dict]) -> list[dict]:
+    """按来源权重（本地 0.8 / 联网 0.2）对重排结果加权并降序排序。
+
+    - 保留模型原始分到 raw_rerank_score，来源权重到 source_weight；
+    - rerank_score 写入加权后的最终分（model_score * source_weight），供后续截断与引用使用。
+    """
+    weighted: list[dict] = []
+    for doc in reranked_docs or []:
+        raw_score = float(doc.get("rerank_score", doc.get("score", 0)) or 0)
+        weight = _source_weight(doc)
+        weighted.append({
+            **doc,
+            "raw_rerank_score": raw_score,
+            "source_weight": weight,
+            "rerank_score": round(raw_score * weight, 6),
+        })
+    return sorted(weighted, key=lambda x: float(x.get("rerank_score", 0) or 0), reverse=True)
 
 
 def truncate_score_cliff(reranked_docs: list[dict]) -> list[dict]:
@@ -104,14 +133,10 @@ async def rerank_node(state, reranker=None, top_n: int = 5, **_ignored):
         state.reranked_results = []
         return state
 
-    # 2. 调用重排模型打分（失败时直接抛异常，与上个项目一致，不静默降级）
+    # 2. 调用重排模型打分（失败时直接抛异常，与上个项目一致，不静默降级），再按来源 8:2 加权排序
     query = state.rewritten_query or state.query
     reranked_docs = await rerank_candidates(query, merged_docs, reranker)
-    reranked_docs = sorted(
-        reranked_docs,
-        key=lambda x: float(x.get("rerank_score", x.get("score", 0)) or 0),
-        reverse=True,
-    )
+    reranked_docs = apply_source_weights(reranked_docs)
 
     # 3. 断崖截断，再取 Top-N
     cutoff_docs = truncate_score_cliff(reranked_docs)

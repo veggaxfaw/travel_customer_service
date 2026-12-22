@@ -81,6 +81,42 @@ async def test_rerank_node_merges_web_and_cliff_cuts():
         await rerank_node(QueryState(query="q"), reranker=None)
 
 
+async def test_rerank_node_applies_local_web_source_weights_8_2():
+    """本地知识库切片权重 0.8、联网结果权重 0.2：最终分 = 模型分 × 来源权重。"""
+    state = QueryState(query="梅花山索道全长")
+    state.rewritten_query = "梅花山索道全长"
+    state.fused_results = [
+        {"chunk_id": "local-1", "content": "梅花山索道全长9.9公里，往返参考价128元", "file_title": "六盘水旅游指南"},
+    ]
+    state.web_results = [
+        {"title": "某OTA", "url": "https://example.com/web", "snippet": "梅花山索道全长9.91公里，往返228元"},
+    ]
+    reranker = FakeReranker(boost={"local-1": 0.6, "https://example.com/web": 0.9})
+    state = await rerank_node(state, reranker=reranker, top_n=5)
+
+    rows = state.reranked_results
+    assert [row["source"] for row in rows] == ["local", "web"]
+    local_row = rows[0]
+    web_row = rows[1]
+    assert local_row["raw_rerank_score"] == 0.6
+    assert local_row["source_weight"] == 0.8
+    assert local_row["rerank_score"] == 0.48
+    assert web_row["raw_rerank_score"] == 0.9
+    assert web_row["source_weight"] == 0.2
+    assert web_row["rerank_score"] == 0.18
+
+
+def test_build_answer_context_masks_document_source_markers():
+    candidates = [{
+        "chunk_id": "c1", "title": "夏季", "content": "六盘水夏季平均气温约 19.6—19.7℃。[1][7] 建议答约 19℃。",
+        "source": "local", "rerank_score": 0.9,
+    }]
+    context, citations = build_answer_context(candidates)
+    assert "（原文注1）" in context and "（原文注7）" in context
+    assert "[7]" not in context
+    assert citations[0]["content"].startswith("六盘水夏季平均气温约")  # 前端展示保留原文
+
+
 def test_build_answer_context_includes_local_and_web_fields():
     candidates = [
         {
@@ -158,6 +194,36 @@ async def test_answer_node_invalid_citations_refuses():
     state = await answer_node(state, llm=FakeLLM(answer_text="没有引用编号的回答"), history_store=None)
     assert state.refused is True
     assert state.answer == REFUSAL_ANSWER
+    assert state.metadata["refusal_reason"] == "missing_citations"
+
+
+async def test_answer_node_strips_invalid_citation_and_keeps_answer():
+    state = QueryState(query="西湖预约", session_id="g-strip")
+    state.metadata["reranked"] = True
+    state.reranked_results = [{
+        "chunk_id": "c1", "title": "预约规则", "content": "西湖景区实行分时预约制度。",
+        "source": "local", "rerank_score": 0.9,
+    }]
+    llm = FakeLLM(answer_text="西湖景区实行分时预约制度[1]，原文出处见[5]。")
+    state = await answer_node(state, llm=llm, history_store=None, threshold=0.05)
+    assert state.refused is False
+    assert "[1]" in state.answer and "[5]" not in state.answer
+    assert state.citations and state.citations[0]["number"] == 1
+    assert state.metadata["stripped_citations"] == ["5"]
+
+
+async def test_answer_node_all_invalid_citations_refuses():
+    state = QueryState(query="西湖预约", session_id="g-allbad")
+    state.metadata["reranked"] = True
+    state.reranked_results = [{
+        "chunk_id": "c1", "title": "预约规则", "content": "西湖景区实行分时预约制度。",
+        "source": "local", "rerank_score": 0.9,
+    }]
+    llm = FakeLLM(answer_text="西湖景区实行分时预约制度[5]。")
+    state = await answer_node(state, llm=llm, history_store=None, threshold=0.05)
+    assert state.refused is True
+    assert state.answer == REFUSAL_ANSWER
+    assert state.metadata["refusal_reason"] == "invalid_citations"
 
 
 async def test_answer_node_clarify_preset_answer():

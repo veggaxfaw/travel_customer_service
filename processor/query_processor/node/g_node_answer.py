@@ -32,11 +32,19 @@ from utils.logger import get_logger
 
 logger = get_logger("query.answer")
 
-MAX_CONTEXT_CHARS = 12000                      # 参考内容总字符预算（与上个项目一致）
+MAX_CONTEXT_CHARS = 12000                      # 回答上下文总字符预算（容纳 5 条候选）
+MAX_CANDIDATES = 5                              # 与 rerank_top_n 默认值对齐，保证参考编号与 citations 一一对应
+MAX_CANDIDATE_CHARS = 1800                      # 避免单条长切片挤占上下文
 MAX_HISTORY_CHARS = 2000                       # 历史对话字符预算
 REFUSAL_MARKERS = ("知识库暂无相关信息", "暂无相关信息", "没有找到相关", "未找到相关", "资料不足", "无法回答该问题")
 MD_IMAGE_RE = re.compile(r"!\[[^\]]*\]\((https?://[^)\s]+)\)")   # Markdown 图片中的 http(s) 链接
 HTTP_URL_RE = re.compile(r"https?://[^)\s]+")
+CITATION_RE = re.compile(r"\[(\d+)\]")
+
+
+def _mask_source_markers(text: str) -> str:
+    """把资料正文自带的 [n] 出处标记转成（原文注n），避免与系统参考编号 [n] 混淆。"""
+    return CITATION_RE.sub(r"（原文注\1）", text or "")
 
 
 def _row_content(row: dict) -> str:
@@ -86,8 +94,10 @@ def build_answer_context(candidates: list[dict]) -> tuple[str, list[dict]]:
     citations: list[dict] = []
     parts: list[str] = []
     used = 0
-    for index, row in enumerate(candidates or [], start=1):
-        content = _row_content(row).strip()
+    for index, row in enumerate((candidates or [])[:MAX_CANDIDATES], start=1):
+        raw_content = _row_content(row).strip()[:MAX_CANDIDATE_CHARS]
+        # 正文中资料原有的 [1]—[7] 标注转成（原文注n），prompt 中只保留系统生成的参考编号
+        content = _mask_source_markers(raw_content)
         source = row.get("source") or "local"      # local=知识库切片，web=联网结果
         title = row.get("title") or row.get("file_title") or row.get("heading_path") or ""
         url = row.get("url") or ""                  # 网页来源链接
@@ -118,8 +128,8 @@ def build_answer_context(candidates: list[dict]) -> tuple[str, list[dict]]:
             "title": title,
             "file_title": row.get("file_title", ""),
             "heading_path": row.get("heading_path", ""),
-            "content": content[:1200],
-            "snippet": content[:240],
+            "content": raw_content[:1200],
+            "snippet": raw_content[:240],
             "source": source,
             "url": url,
             "score": round(score, 4),
@@ -131,8 +141,26 @@ def build_answer_context(candidates: list[dict]) -> tuple[str, list[dict]]:
 def validate_answer_citations(answer: str, citations: list[dict]) -> bool:
     """引用校验：答案中至少出现一个 [n]，且所有 [n] 都在 citations 编号集合内。"""
     valid = {str(c["number"]) for c in citations}
-    used = re.findall(r"\[(\d+)\]", answer or "")
+    used = CITATION_RE.findall(answer or "")
     return bool(used) and all(number in valid for number in used)
+
+
+def sanitize_answer_citations(answer: str, citations: list[dict]) -> tuple[str, list[str], list[str]]:
+    """清理答案中的越界引用编号，返回 (清理后答案, 合法编号列表, 被剔除的非法编号列表)。
+
+    仅在答案里仍存在合法编号时保留答案：剔除 [n] 中不在 citations 编号内的标记，
+    避免一个越界编号（如原文出处 [5]）导致整段正确答案被拒答。
+    """
+    valid = {str(c["number"]) for c in citations}
+    used = CITATION_RE.findall(answer or "")
+    valid_used = [n for n in used if n in valid]
+    invalid_used = [n for n in used if n not in valid]
+    if not invalid_used:
+        return answer, valid_used, []
+    cleaned = CITATION_RE.sub(lambda m: m.group(0) if m.group(1) in valid else "", answer)
+    cleaned = re.sub(r"[ \t]+([。！？；：，、,.!?;:])", r"\1", cleaned)
+    cleaned = re.sub(r"[ \t]{2,}", " ", cleaned).strip()
+    return cleaned, valid_used, invalid_used
 
 
 def should_refuse(candidates: list[dict], answer: str, threshold: float = 0.0) -> bool:
@@ -249,6 +277,7 @@ async def answer_node(state, llm=None, history_store=None, threshold: float = 0.
     # ---------- 路径 2：无候选 → 拒答（沿用上个项目：a 节点无答案时直接拒答；此处为无候选兜底） ----------
     candidates = list(state.reranked_results or [])
     if not candidates:
+        state.metadata.setdefault("refusal_reason", "no_candidates")
         state.answer = REFUSAL_ANSWER
         state.refused = True
         await _stream_text(state, state.answer)
@@ -265,7 +294,8 @@ async def answer_node(state, llm=None, history_store=None, threshold: float = 0.
     entity_names = "、".join(e.get("name", "") for e in state.entities if e.get("name")) or "无指定实体"
     prompt = ANSWER_PROMPT.format(
         context=context,
-        history=_format_history(state.history),
+        # 本轮问题和检索证据足以回答知识问答；省略历史可避免跑题扩写。
+        history="（当前问题独立回答，不使用历史对话）",
         entities=entity_names,
         question=state.rewritten_query or state.query,
     )
@@ -288,24 +318,41 @@ async def answer_node(state, llm=None, history_store=None, threshold: float = 0.
 
     raw_answer = "".join(pieces).strip()
 
-    # 3.3 生成后校验：引用编号合法 + 模型没有自己说"暂无相关信息"
-    citation_ok = validate_answer_citations(raw_answer, citations)
+    # 3.3 生成后校验：清理越界引用编号，只有无合法引用/模型明确拒答/无答案/低分时才拒答
+    sanitized_answer, valid_cited, invalid_cited = sanitize_answer_citations(raw_answer, citations)
+    citation_ok = bool(valid_cited)
     model_refused = any(marker in raw_answer for marker in REFUSAL_MARKERS)
-    refuse = should_refuse(candidates, raw_answer, threshold=0.0) or not citation_ok or model_refused
+    score_refused = should_refuse(candidates, sanitized_answer, threshold=threshold)
 
+    refuse_reasons: list[str] = []
+    if not (raw_answer or "").strip():
+        refuse_reasons.append("empty_answer")
+    elif score_refused:
+        refuse_reasons.append("low_score")
+    if model_refused:
+        refuse_reasons.append("model_refused")
+    if not citation_ok:
+        refuse_reasons.append("missing_citations" if not CITATION_RE.findall(raw_answer) else "invalid_citations")
+
+    refuse = score_refused or not citation_ok or model_refused
     if refuse:
         # 拒答：用固定拒答模板替换答案，清空引用与图片（final 事件会让前端覆盖已流出的文本）
+        state.metadata["refusal_reason"] = ",".join(refuse_reasons) or "unknown"
         state.refused = True
         state.answer = REFUSAL_ANSWER
         citations = []
         image_urls: list[str] = []
     else:
         state.refused = False
+        if invalid_cited:
+            # 仅剔除越界编号（如资料原文出处标记），保留已带合法引用的正确答案
+            state.metadata["stripped_citations"] = invalid_cited
+            logger.info("已剔除越界引用编号：%s", invalid_cited)
         # 从参考内容提取真实图片，并校验/清理模型输出的【图片】区块（防幻觉 URL）
         doc_images: list[str] = []
         for row in candidates:
             doc_images.extend(_extract_row_images(row))
-        cleaned_answer, answer_images = _sanitize_image_block(raw_answer, doc_images)
+        cleaned_answer, answer_images = _sanitize_image_block(sanitized_answer, doc_images)
         state.answer = cleaned_answer
         image_urls = list(dict.fromkeys(doc_images + answer_images))
 
