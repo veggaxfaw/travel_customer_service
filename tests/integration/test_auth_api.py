@@ -126,17 +126,19 @@ def test_sse_stream_requires_session_owner(auth_client):
 
 
 def test_admin_endpoints_require_admin_key(auth_client, fake_env):
-    # 无任何凭证 -> 401
-    assert auth_client.get("/api/documents").status_code == 401
+    # 无凭证访问管理员接口 -> 401
+    assert auth_client.post("/api/kb/search", json={"query": "西湖"}).status_code == 401
     # 匿名用户 Cookie 没有管理员权限 -> 403
     auth_client.get("/api/auth/me")
-    assert auth_client.get("/api/documents").status_code == 403
     assert auth_client.post("/api/kb/search", json={"query": "西湖"}).status_code == 403
     # 错误 / 坐席 Key -> 401 / 403
-    assert auth_client.get("/api/documents", headers={"X-API-Key": "wrong-key"}).status_code == 401
-    assert auth_client.get("/api/documents", headers=AGENT_HEADERS).status_code == 403
+    assert auth_client.post(
+        "/api/kb/search", json={"query": "西湖"}, headers={"X-API-Key": "wrong-key"}
+    ).status_code == 401
+    assert auth_client.post(
+        "/api/kb/search", json={"query": "西湖"}, headers=AGENT_HEADERS
+    ).status_code == 403
     # 管理员 Key 放行
-    assert auth_client.get("/api/documents", headers=ADMIN_HEADERS).status_code == 200
     search = auth_client.post(
         "/api/kb/search", json={"query": "西湖景区预约", "top_k": 2}, headers=ADMIN_HEADERS
     )
@@ -146,6 +148,27 @@ def test_admin_endpoints_require_admin_key(auth_client, fake_env):
     assert auth_client.get("/healthz").status_code == 200
     # 知识图谱接口同样受保护
     assert auth_client.get("/api/kg/stats").status_code == 403
+
+
+def test_ordinary_user_can_upload_and_view_documents_but_not_delete(auth_client, fake_env):
+    md = "# 西湖景点指南\n\n## 预约规则\n\n西湖景区实行分时预约制度，旺季建议提前 1 至 3 天预约。\n"
+    res = auth_client.post(
+        "/api/upload",
+        files=[("files", ("西湖景点指南.md", md.encode("utf-8"), "text/markdown"))],
+    )
+    assert res.status_code == 200
+    task_id = res.json()["task_ids"][0]
+    status = auth_client.get(f"/api/status/{task_id}")
+    assert status.status_code == 200 and status.json()["status"] == "completed"
+    docs = auth_client.get("/api/documents")
+    assert docs.status_code == 200
+    assert any(d["task_id"] == task_id for d in docs.json()["items"])
+    detail = auth_client.get(f"/api/documents/{task_id}")
+    assert detail.status_code == 200 and detail.json()["chunks_preview"]
+    # 删除仍需管理员 Key
+    assert auth_client.delete(f"/api/documents/{task_id}").status_code == 403
+    assert auth_client.delete(f"/api/documents/{task_id}", headers=AGENT_HEADERS).status_code == 403
+    assert auth_client.delete(f"/api/documents/{task_id}", headers=ADMIN_HEADERS).status_code == 200
 
 
 def test_agent_endpoints_require_agent_key_and_identity_cannot_be_spoofed(auth_client, fake_env):

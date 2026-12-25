@@ -69,6 +69,12 @@ class AppConfig:
     hyde_enabled: bool = True
     web_search_enabled: bool = True
     web_search_timeout: int = 10
+    # 内存态状态的生命周期上限：防止长期运行时内存无限增长
+    task_max_entries: int = 500          # task_utils 最多保留的任务数
+    task_ttl_seconds: int = 3600         # 终态任务（completed/failed）保留时长
+    document_max_entries: int = 200      # 导入页文档摘要记录最多保留条数
+    document_ttl_seconds: int = 86400    # 终态文档摘要保留时长
+    sse_queue_ttl_seconds: int = 60      # 未被前端订阅的 SSE 队列保留时长
 
     @property
     def data_root_path(self) -> Path:
@@ -100,4 +106,9 @@ def load_app_config() -> AppConfig:
         hyde_enabled=_bool("HYDE_ENABLED", True),
         web_search_enabled=_bool("WEB_SEARCH_ENABLED", True),
         web_search_timeout=_int("WEB_SEARCH_TIMEOUT", 10),
+        task_max_entries=_int("TASK_MAX_ENTRIES", 500),
+        task_ttl_seconds=_int("TASK_TTL_SECONDS", 3600),
+        document_max_entries=_int("DOCUMENT_MAX_ENTRIES", 200),
+        document_ttl_seconds=_int("DOCUMENT_TTL_SECONDS", 86400),
+        sse_queue_ttl_seconds=_int("SSE_QUEUE_TTL_SECONDS", 60),
     )

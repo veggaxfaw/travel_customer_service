@@ -108,6 +108,8 @@ def create_app() -> FastAPI:
         from utils.minio_utils import get_minio_storage
         from utils.mongo_handoff_utils import get_handoff_store
         from utils.neo4j_utils import get_neo4j_store
+        from utils.sse_utils import sse_queue_size
+        from utils.task_utils import task_store_size
 
         milvus_ok, mongo_ok, minio_ok, neo4j_ok = await asyncio.gather(
             _safe_ping(get_milvus_store().ping()),
@@ -133,6 +135,12 @@ def create_app() -> FastAPI:
                 "minio": {"endpoint": minio.endpoint, "reachable": minio_ok, "bucket": minio.bucket_name},
                 "neo4j": {"uri": neo4j.uri, "reachable": neo4j_ok},
                 "data_root": str(app_config.data_root_path),
+            },
+            # 内存态缓存条数，便于观察是否封顶（一期内存治理）
+            "runtime": {
+                "tasks": task_store_size(),
+                "documents": import_service.document_store_size(),
+                "sse_queues": sse_queue_size(),
             },
         }
 

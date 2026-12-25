@@ -88,7 +88,8 @@
   <script>
     const API = '';
     const ADMIN_KEY_STORAGE = 'travel_admin_api_key';
-    // 管理接口需要 X-API-Key（ADMIN_API_KEY）；首次 401/403 时弹窗输入并保存在 sessionStorage
+    // 上传/任务状态/文档列表普通用户即可访问（匿名 Cookie 身份）；
+    // 检索调试等管理接口仍需要 X-API-Key（ADMIN_API_KEY），首次 401/403 时弹窗输入并保存在 sessionStorage
     function adminHeaders(extra = {}){
       const key = sessionStorage.getItem(ADMIN_KEY_STORAGE) || '';
       return key ? Object.assign({}, extra, {'X-API-Key': key}) : extra;
@@ -174,7 +175,8 @@
 
     async function pollTask(taskId){
       try {
-        const res = await adminFetch(`${API}/api/status/${taskId}`);
+        const res = await fetch(`${API}/api/status/${taskId}`, {credentials:'same-origin'});
+        if(!res.ok){ clearInterval(timers.get(taskId)); timers.delete(taskId); return; }
         const info = await res.json();
         renderTask(taskId, info);
         if(info.status === 'completed' || info.status === 'failed'){
@@ -185,7 +187,7 @@
 
     async function loadDocuments(){
       try {
-        const res = await adminFetch(`${API}/api/documents`);
+        const res = await fetch(`${API}/api/documents`, {credentials:'same-origin'});
         const data = await res.json();
         (data.items || []).forEach(item => {
           renderTask(item.task_id, {...item, result: item});
@@ -210,7 +212,7 @@
         renderTask(tempId, temp);
       }
       try {
-        const res = await adminFetch(`${API}/api/upload`, {method:'POST', body: form});
+        const res = await fetch(`${API}/api/upload`, {method:'POST', body: form, credentials:'same-origin'});
         const data = await res.json();
         if(!res.ok) throw new Error(data.detail || '上传失败');
         document.getElementById('taskList').querySelectorAll('[id^="task-tmp-"]').forEach(el => el.remove());

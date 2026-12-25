@@ -33,7 +33,6 @@ from utils.sse_utils import (
     push_to_session,
     sse_generator,
 )
-from utils.task_utils import get_task_result, set_task_result, update_task_status
 from web.api.dependencies import build_dependencies
 from web.security import ROLE_ADMIN, ROLE_AGENT, Identity, require_roles, require_user
 
@@ -123,15 +122,11 @@ async def _run_query_task(state: QueryState, stream: bool) -> None:
     else:
         state.metadata.pop("emit", None)
     try:
-        result = await run_query(state, deps)
-        set_task_result(state.session_id, "answer", result.answer)
-        set_task_result(state.session_id, "image_urls", result.image_urls)
-        update_task_status(state.session_id, "completed")
+        await run_query(state, deps)
     except Exception as exc:
         logger.exception("查询任务失败 session=%s", state.session_id)
         state.status = "failed"
         state.error = str(exc)
-        update_task_status(state.session_id, "failed", error=str(exc))
         if stream:
             await push_to_session(state.session_id, "error", {"error": str(exc)})
             await push_to_session(state.session_id, "final", {
@@ -167,7 +162,6 @@ async def chat(
     state = QueryState.from_request({
         "query": query, "session_id": session_id, "request_id": uuid.uuid4().hex,
     })
-    update_task_status(session_id, "processing")
     if stream:
         create_sse_queue(session_id)
         background_tasks.add_task(_run_query_task, state, True)

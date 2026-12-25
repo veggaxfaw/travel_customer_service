@@ -1,0 +1,71 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1040" height="420" viewBox="0 0 1040 420" font-family="Microsoft YaHei, Segoe UI, sans-serif">
+<rect width="1040" height="420" fill="#ffffff"/>
+<text x="32" y="34" font-size="19" font-weight="700" fill="#191919">问答接口 /api/chat（非流式）并发拐点</text>
+<text x="32" y="56" font-size="12.5" fill="#666666">固定知识问答，闭式压测，思考时间 0，每档 35s；拐点 = 8 并发（吞吐峰值约 0.63 req/s）</text>
+<text x="32" y="82" font-size="14" font-weight="600" fill="#191919">吞吐量 RPS（req/s）</text>
+<line x1="88" y1="368.0" x2="472" y2="368.0" stroke="#e5e5e5" stroke-width="1"/>
+<text x="80" y="372.0" font-size="11" fill="#666666" text-anchor="end">0.00</text>
+<line x1="88" y1="300.5" x2="472" y2="300.5" stroke="#e5e5e5" stroke-width="1"/>
+<text x="80" y="304.5" font-size="11" fill="#666666" text-anchor="end">0.2</text>
+<line x1="88" y1="233.0" x2="472" y2="233.0" stroke="#e5e5e5" stroke-width="1"/>
+<text x="80" y="237.0" font-size="11" fill="#666666" text-anchor="end">0.4</text>
+<line x1="88" y1="165.5" x2="472" y2="165.5" stroke="#e5e5e5" stroke-width="1"/>
+<text x="80" y="169.5" font-size="11" fill="#666666" text-anchor="end">0.6</text>
+<line x1="88" y1="98.0" x2="472" y2="98.0" stroke="#e5e5e5" stroke-width="1"/>
+<text x="80" y="102.0" font-size="11" fill="#666666" text-anchor="end">0.8</text>
+<line x1="88.0" y1="368" x2="88.0" y2="373" stroke="#999999" stroke-width="1"/>
+<text x="88.0" y="389" font-size="11.5" fill="#666666" text-anchor="middle">4</text>
+<line x1="184.0" y1="368" x2="184.0" y2="373" stroke="#999999" stroke-width="1"/>
+<text x="184.0" y="389" font-size="11.5" fill="#666666" text-anchor="middle">8</text>
+<line x1="280.0" y1="368" x2="280.0" y2="373" stroke="#999999" stroke-width="1"/>
+<text x="280.0" y="389" font-size="11.5" fill="#666666" text-anchor="middle">12</text>
+<line x1="376.0" y1="368" x2="376.0" y2="373" stroke="#999999" stroke-width="1"/>
+<text x="376.0" y="389" font-size="11.5" fill="#666666" text-anchor="middle">16</text>
+<line x1="472.0" y1="368" x2="472.0" y2="373" stroke="#999999" stroke-width="1"/>
+<text x="472.0" y="389" font-size="11.5" fill="#666666" text-anchor="middle">24</text>
+<line x1="88" y1="368" x2="472" y2="368" stroke="#999999" stroke-width="1"/>
+<text x="280.0" y="408" font-size="12" fill="#666666" text-anchor="middle">并发数</text>
+<line x1="184.0" y1="98" x2="184.0" y2="368" stroke="#257de0" stroke-width="1.2" stroke-dasharray="5 4" opacity="0.75"/>
+<text x="190.0" y="112" font-size="11.5" fill="#191919">拐点 8 并发</text>
+<polyline points="88.0,184.1 184.0,156.4 280.0,227.6 376.0,209.0 472.0,318.4" fill="none" stroke="#257de0" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+<circle cx="88.0" cy="184.1" r="4.5" fill="#257de0" stroke="#ffffff" stroke-width="2"/>
+<circle cx="184.0" cy="156.4" r="4.5" fill="#257de0" stroke="#ffffff" stroke-width="2"/>
+<circle cx="280.0" cy="227.6" r="4.5" fill="#257de0" stroke="#ffffff" stroke-width="2"/>
+<circle cx="376.0" cy="209.0" r="4.5" fill="#257de0" stroke="#ffffff" stroke-width="2"/>
+<circle cx="472.0" cy="318.4" r="4.5" fill="#257de0" stroke="#ffffff" stroke-width="2"/>
+<text x="184.0" y="146.4" font-size="11.5" font-weight="600" fill="#191919" text-anchor="middle">0.63</text>
+<text x="468.0" y="308.4" font-size="11.5" font-weight="600" fill="#191919" text-anchor="end">0.15</text>
+<text x="524" y="82" font-size="14" font-weight="600" fill="#191919">P95 响应时间（ms）</text>
+<line x1="580" y1="368.0" x2="964" y2="368.0" stroke="#e5e5e5" stroke-width="1"/>
+<text x="572" y="372.0" font-size="11" fill="#666666" text-anchor="end">0</text>
+<line x1="580" y1="300.5" x2="964" y2="300.5" stroke="#e5e5e5" stroke-width="1"/>
+<text x="572" y="304.5" font-size="11" fill="#666666" text-anchor="end">10000</text>
+<line x1="580" y1="233.0" x2="964" y2="233.0" stroke="#e5e5e5" stroke-width="1"/>
+<text x="572" y="237.0" font-size="11" fill="#666666" text-anchor="end">20000</text>
+<line x1="580" y1="165.5" x2="964" y2="165.5" stroke="#e5e5e5" stroke-width="1"/>
+<text x="572" y="169.5" font-size="11" fill="#666666" text-anchor="end">30000</text>
+<line x1="580" y1="98.0" x2="964" y2="98.0" stroke="#e5e5e5" stroke-width="1"/>
+<text x="572" y="102.0" font-size="11" fill="#666666" text-anchor="end">40000</text>
+<line x1="580.0" y1="368" x2="580.0" y2="373" stroke="#999999" stroke-width="1"/>
+<text x="580.0" y="389" font-size="11.5" fill="#666666" text-anchor="middle">4</text>
+<line x1="676.0" y1="368" x2="676.0" y2="373" stroke="#999999" stroke-width="1"/>
+<text x="676.0" y="389" font-size="11.5" fill="#666666" text-anchor="middle">8</text>
+<line x1="772.0" y1="368" x2="772.0" y2="373" stroke="#999999" stroke-width="1"/>
+<text x="772.0" y="389" font-size="11.5" fill="#666666" text-anchor="middle">12</text>
+<line x1="868.0" y1="368" x2="868.0" y2="373" stroke="#999999" stroke-width="1"/>
+<text x="868.0" y="389" font-size="11.5" fill="#666666" text-anchor="middle">16</text>
+<line x1="964.0" y1="368" x2="964.0" y2="373" stroke="#999999" stroke-width="1"/>
+<text x="964.0" y="389" font-size="11.5" fill="#666666" text-anchor="middle">24</text>
+<line x1="580" y1="368" x2="964" y2="368" stroke="#999999" stroke-width="1"/>
+<text x="772.0" y="408" font-size="12" fill="#666666" text-anchor="middle">并发数</text>
+<line x1="676.0" y1="98" x2="676.0" y2="368" stroke="#f47230" stroke-width="1.2" stroke-dasharray="5 4" opacity="0.75"/>
+<text x="682.0" y="112" font-size="11.5" fill="#191919">拐点 8 并发</text>
+<polyline points="580.0,288.7 676.0,266.8 772.0,188.2 868.0,146.2 964.0,138.7" fill="none" stroke="#f47230" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+<circle cx="580.0" cy="288.7" r="4.5" fill="#f47230" stroke="#ffffff" stroke-width="2"/>
+<circle cx="676.0" cy="266.8" r="4.5" fill="#f47230" stroke="#ffffff" stroke-width="2"/>
+<circle cx="772.0" cy="188.2" r="4.5" fill="#f47230" stroke="#ffffff" stroke-width="2"/>
+<circle cx="868.0" cy="146.2" r="4.5" fill="#f47230" stroke="#ffffff" stroke-width="2"/>
+<circle cx="964.0" cy="138.7" r="4.5" fill="#f47230" stroke="#ffffff" stroke-width="2"/>
+<text x="676.0" y="256.8" font-size="11.5" font-weight="600" fill="#191919" text-anchor="middle">15000</text>
+<text x="960.0" y="128.7" font-size="11.5" font-weight="600" fill="#191919" text-anchor="end">33967</text>
+</svg>

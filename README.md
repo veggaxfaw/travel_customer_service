@@ -61,9 +61,10 @@ docs/                           ARCHITECTURE.md / PROJECT_TREE.md / screenshots
 | GET | `/health` | 组件配置与连通性（需管理员 `X-API-Key`） |
 | GET | `/api/auth/me` | 当前用户身份（普通用户首次访问签发匿名身份 Cookie） |
 | POST | `/api/sessions` | 为当前用户创建会话（服务端生成 session_id 并绑定归属） |
-| POST | `/api/upload` | 多文件上传，返回 `task_ids`（需管理员 Key） |
-| GET | `/api/status/{task_id}` | 导入任务节点进度（需管理员 Key） |
-| GET | `/api/documents` | 文档任务列表（需管理员 Key） |
+| POST | `/api/upload` | 多文件上传，返回 `task_ids`（普通用户即可） |
+| GET | `/api/status/{task_id}` | 导入任务节点进度（普通用户即可） |
+| GET | `/api/documents`、`/api/documents/{task_id}` | 文档任务列表 / 详情（普通用户即可） |
+| DELETE | `/api/documents/{task_id}` | 移除文档记录（需管理员 Key） |
 | POST | `/api/kb/search` | 检索调试（需管理员 Key，只检索不生成） |
 | POST | `/api/chat` | 对话（`stream=true` 走 SSE，`stream=false` 直接返回；仅本人会话） |
 | GET | `/api/stream/{session_id}` | SSE 事件流（delta / citations / handoff / final / error；仅本人会话） |
@@ -77,9 +78,9 @@ docs/                           ARCHITECTURE.md / PROJECT_TREE.md / screenshots
 
 ## 用户权限（`.env` 配置）
 
-- **普通用户**：无需登录。首次访问 `/api/auth/me` 或任何普通用户接口时，后端签发 HMAC 签名的 HttpOnly Cookie（`AUTH_COOKIE_NAME`）作为匿名身份；会话 id 由 `POST /api/sessions` 生成并绑定到该身份，chat / stream / history / handoff 均校验会话归属，其他用户访问返回 404。
+- **普通用户**：无需登录。首次访问 `/api/auth/me` 或任何普通用户接口时，后端签发 HMAC 签名的 HttpOnly Cookie（`AUTH_COOKIE_NAME`）作为匿名身份；会话 id 由 `POST /api/sessions` 生成并绑定到该身份，chat / stream / history / handoff 均校验会话归属，其他用户访问返回 404。按 PRD 普通游客可上传文档、查看任务进度与文档列表/详情（匿名 Cookie 身份即可）。
 - **人工坐席**：请求头 `X-API-Key: <AGENT_API_KEY>`，可访问 `/api/handoffs/*`；`agent_id` 以凭证身份（`AGENT_ID`）为准，忽略请求体伪造；只能操作未分配或分配给自己的工单。
-- **知识库管理员**：请求头 `X-API-Key: <ADMIN_API_KEY>`，可访问上传/文档/检索调试/知识图谱/健康详情；上传页与图谱页在 401/403 时会提示输入管理员密钥。
+- **知识库管理员**：请求头 `X-API-Key: <ADMIN_API_KEY>`，可访问文档删除（`DELETE /api/documents/{id}`）、检索调试 `/api/kb/search`、知识图谱 `/api/kg/*`、健康详情 `/health`；上传页的“检索测试”和图谱页在 401/403 时会提示输入管理员密钥（上传本身不再需要密钥）。
 - **开关**：`AUTH_ENABLED=false` 可临时关闭全部鉴权（测试默认关闭）；`AUTH_SECRET` 务必改为随机长串；HTTPS 部署时设 `AUTH_COOKIE_SECURE=true`；`CORS_ORIGINS` 配置允许跨域的前端来源（逗号分隔）。
 - **本地 .env**：已自动生成 `AUTH_SECRET / ADMIN_API_KEY / AGENT_API_KEY`，查看 `.env` 即可拿到密钥；Swagger `/docs` 右上角 Authorize 可填入 `X-API-Key` 调试坐席/管理员接口。
 
@@ -96,3 +97,49 @@ docs/                           ARCHITECTURE.md / PROJECT_TREE.md / screenshots
 ```bash
 pytest -q
 ```
+
+## 压测
+
+### Locust（推荐）
+
+根目录 [locustfile.py](locustfile.py) 定义了两类虚拟用户：
+
+- `ChatUser`（默认权重 8）：普通用户，`on_start` 获取匿名 Cookie 并创建会话；随机提问，非流式问答权重 3 + SSE 流式权重 1（新建会话 → `/api/chat` → `/api/stream/{sid}` 直到 `final`）
+- `KbSearchUser`（默认权重 1）：管理员，自动携带 `.env` 的 `ADMIN_API_KEY` 压测 `/api/kb/search`
+
+```bash
+# Web UI 模式（浏览器打开 http://localhost:8089；可加 --class-picker 在页面勾选用户类型）
+.venv\Scripts\locust.exe -f locustfile.py --host http://127.0.0.1:8000
+
+# 无界面模式：20 并发、每秒启动 2 个、持续 2 分钟
+.venv\Scripts\locust.exe -f locustfile.py --headless -u 20 -r 2 -t 2m --host http://127.0.0.1:8000
+
+# 只压问答 / 只压检索（PowerShell）
+$env:LOCUST_PROFILE="chat";   .venv\Scripts\locust.exe -f locustfile.py --headless -u 10 -r 2 -t 1m
+$env:LOCUST_PROFILE="search"; .venv\Scripts\locust.exe -f locustfile.py --headless -u 5 -r 1 -t 1m
+
+# 导出 HTML 报告 / CSV
+.venv\Scripts\locust.exe -f locustfile.py --headless -u 20 -r 5 -t 2m --html data/locust_report.html --csv data/locust
+```
+
+常用环境变量：`LOAD_CHAT_QUERIES_FILE`、`LOAD_SEARCH_QUERIES_FILE`、`LOCUST_CHAT_WEIGHT` / `LOCUST_SEARCH_WEIGHT`（默认 8 / 1）、`LOCUST_WAIT_MIN` / `LOCUST_WAIT_MAX`（思考时间默认 1~3 秒）、`LOCUST_STREAM_TASK_WEIGHT`（默认 1，0 表示关闭流式任务）、`LOCUST_TIMEOUT`（单请求超时默认 120 秒）。
+
+### 轻量脚本（可选）
+
+`scripts/load_test.py` 基于 asyncio + httpx，无需额外依赖，支持问答（非流式 / SSE 流式）、检索调试、健康检查四种模式：
+
+```bash
+# 非流式对话：20 并发共 200 次
+python scripts/load_test.py --mode chat -c 20 -n 200
+
+# SSE 流式对话：10 并发持续 60 秒
+python scripts/load_test.py --mode chat-stream -c 10 -d 60
+
+# 检索调试（默认读取 .env 的 ADMIN_API_KEY）
+python scripts/load_test.py --mode kb-search -c 10 -n 100
+
+# 自定义问题 / 输出 JSON 结果
+python scripts/load_test.py --mode chat -c 5 -n 20 --query "西湖景区需要提前预约吗？" --output data/load_result.json
+```
+
+常用参数：`-c/--concurrency` 并发数、`-n/--total` 总请求数、`-d/--duration` 持续秒数、`--ramp` 爬坡秒数、`--warmup` 预热次数、`--new-session` chat 每次请求新建会话、`--timeout` 单请求超时。输出包含 QPS、成功率、P50/P90/P95/P99 延迟、意图分布与拒答数、错误分布。
